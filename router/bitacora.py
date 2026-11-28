@@ -30,6 +30,7 @@ EVENTOS = {
     "inexistente": "Usuario no existe",
     "bloqueado": "IP bloqueada",
     "externo": "Externo sin sesión",
+    "borrado": "Borró datos por fecha",
 }
 EXTERNOS = ("externo", "inexistente", "bloqueado", "fallido")   # lo que se cuenta en "Intentos externos"
 SIN_SESION = "(sin sesión)"

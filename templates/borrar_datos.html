@@ -1,0 +1,91 @@
+{% extends "layout.html" %}
+{% block title %}Borrar datos por fecha{% endblock %}
+{% macro fecha(v) %}{{ v.strftime('%d/%m/%Y') if v and v.strftime is defined else (v or '—') }}{% endmacro %}
+{% block content %}
+<style>
+  .bd .tipo { border: 1px solid #e5e3de; border-radius: .6rem; padding: .5rem .75rem; background: #fff; height: 100%; }
+  .bd .tipo small { color: #6b6a66; }
+  .bd .peligro { border: 2px solid #b42318; border-radius: .75rem; background: #fff; }
+  .bd .tabla-rev { width: 100%; font-size: .85rem; }
+  .bd .tabla-rev th { background: #f6f5f1; font-weight: 600; padding: .4rem .6rem; }
+  .bd .tabla-rev td { padding: .4rem .6rem; border-top: 1px solid #eceae4; }
+  .bd .num { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<div class="container my-3 bd" style="max-width: 980px">
+  <h4 class="mb-1" style="color: #b42318"><i class="bi bi-eraser" aria-hidden="true"></i> Borrar datos por fecha</h4>
+  <p class="text-muted small mb-3">Para volver a cargar un día o un mes y que cuadre con el sistema de facturación (vendedores reasignados, anulaciones
+    fuera de tiempo…). Antes de borrar se guarda un <strong>respaldo</strong> y se pide confirmación. Lo anulado en «Anular factura» no se toca:
+    esas facturas siguen sin entrar al recargar.</p>
+
+  {% for e in errores %}<div class="alert alert-danger py-2 small">{{ e }}</div>{% endfor %}
+
+  <form method="post" action="{{ url_for('borrar_datos.revisar') }}" class="card card-body shadow-sm mb-3">
+    <div class="fw-semibold mb-2">1. ¿Qué datos?</div>
+    <div class="row g-2 mb-3">
+      {% for clave, nombre, tabla, col, monto, nota, carga in tipos %}
+      <div class="col-md-6 col-lg-3">
+        <label class="tipo d-block" for="t-{{ clave }}">
+          <input class="form-check-input me-1" type="checkbox" name="tipo" value="{{ clave }}" id="t-{{ clave }}" {{ 'checked' if clave in f.tipos }}>
+          <span class="fw-semibold small">{{ nombre }}</span>
+          <small class="d-block">por {{ nota }} · último día cargado: {{ fecha(ultimos[clave]) }}</small>
+        </label>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="fw-semibold mb-2">2. ¿Qué período? <span class="small text-muted fw-normal">(un día: la misma fecha en las dos; máximo {{ dias_maximos }} días)</span></div>
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <div><label class="form-label small mb-0" for="desde">Desde</label><input type="date" class="form-control form-control-sm" id="desde" name="desde" value="{{ f.desde.isoformat() if f.desde else '' }}" required></div>
+      <div><label class="form-label small mb-0" for="hasta">Hasta</label><input type="date" class="form-control form-control-sm" id="hasta" name="hasta" value="{{ f.hasta.isoformat() if f.hasta else '' }}" required></div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="todo-mes">Todo el mes de «Desde»</button>
+      <button class="btn btn-sm text-white" style="background: #027266"><i class="bi bi-search" aria-hidden="true"></i> Revisar qué se borra</button>
+    </div>
+  </form>
+
+  {% if revision %}
+  {% set total = revision|sum(attribute='filas') %}
+  <div class="peligro p-3 mb-3">
+    <div class="fw-semibold mb-2" style="color: #b42318">3. Se borrará del {{ f.desde.strftime('%d/%m/%Y') }} al {{ f.hasta.strftime('%d/%m/%Y') }}:</div>
+    <table class="tabla-rev mb-3">
+      <thead><tr><th>Datos</th><th>Fecha que se usa</th><th class="num">Filas</th><th class="num">Monto C$</th><th>Días con datos</th><th>Para recargar</th></tr></thead>
+      <tbody>{% for r in revision %}<tr>
+        <td class="fw-semibold">{{ r.nombre }}</td><td class="small text-muted">{{ r.nota }}</td>
+        <td class="num {{ 'fw-bold' if r.filas }}">{{ '{:,}'.format(r.filas) }}</td>
+        <td class="num">{{ '{:,.2f}'.format(r.monto) if r.monto is not none else '—' }}</td>
+        <td class="small">{% if r.filas %}{{ fecha(r.primero) }} a {{ fecha(r.ultimo) }}{% else %}<span class="text-muted">nada en el período</span>{% endif %}</td>
+        <td class="small"><a href="{{ r.carga }}">ir a la carga</a></td></tr>{% endfor %}</tbody>
+    </table>
+    {% if total %}
+    <form method="post" action="{{ url_for('borrar_datos.confirmar') }}" class="d-flex flex-wrap gap-3 align-items-end"
+          onsubmit="return confirm('¿Borrar {{ '{:,}'.format(total) }} fila(s)? Se guardará un respaldo.');">
+      <input type="hidden" name="desde" value="{{ f.desde.isoformat() }}"><input type="hidden" name="hasta" value="{{ f.hasta.isoformat() }}">
+      {% for t in f.tipos %}<input type="hidden" name="tipo" value="{{ t }}">{% endfor %}
+      <div><label class="form-label small mb-0" for="palabra">Escriba <strong>{{ palabra }}</strong></label>
+        <input class="form-control form-control-sm" id="palabra" name="palabra" autocomplete="off" required style="max-width: 140px"></div>
+      <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="entiendo" value="1" id="entiendo" required>
+        <label class="form-check-label small" for="entiendo">Entiendo que se borran {{ '{:,}'.format(total) }} fila(s) y que debo volver a cargar ese período.</label></div>
+      <button class="btn btn-sm btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Borrar</button>
+    </form>
+    {% else %}<div class="small text-muted">No hay nada que borrar en ese período.</div>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="card card-body shadow-sm small">
+    <div class="fw-semibold mb-1"><i class="bi bi-archive" aria-hidden="true"></i> Respaldos de lo borrado</div>
+    {% for a in respaldos %}
+    <div class="d-flex justify-content-between border-top py-1"><a href="{{ url_for('borrar_datos.respaldo', nombre=a.nombre) }}">{{ a.nombre }}</a>
+      <span class="text-muted">{{ a.kb }} KB · {{ a.fecha.strftime('%d/%m/%Y %I:%M %p') }}</span></div>
+    {% else %}<div class="text-muted">Todavía no se ha borrado nada.</div>{% endfor %}
+    <div class="text-muted mt-1">Cada respaldo es un .zip con un CSV por tabla, con las filas tal como estaban antes de borrar.</div>
+  </div>
+</div>
+<script>
+  document.getElementById('todo-mes').addEventListener('click', () => {
+    const d = document.getElementById('desde'), h = document.getElementById('hasta');
+    if (!d.value) return;
+    const [a, m] = d.value.split('-').map(Number);
+    const ultimo = new Date(a, m, 0).getDate();
+    d.value = `${a}-${String(m).padStart(2, '0')}-01`;
+    h.value = `${a}-${String(m).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`;
+  });
+</script>
+{% endblock %}

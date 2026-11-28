@@ -143,6 +143,7 @@ SECCIONES = [
             ]},
             {"titulo": "Correcciones", "items": [
                 ("Anular facturas", "/anular_facturas", "bi-x-octagon", "Quitar de los reportes una factura ya cargada", "anulada anular borrar corregir restaurar"),
+                ("Borrar datos por fecha", "/borrar_datos", "bi-eraser", "Borrar un día o un mes de ventas, transacciones, recibos, recuperación o anuladas para volver a cargarlo", "borrar eliminar recargar cuadrar corregir mes dia"),
             ]},
         ],
     },
