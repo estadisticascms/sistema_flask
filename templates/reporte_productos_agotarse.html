@@ -44,14 +44,19 @@
 </style>
 
 {% set params = {'historial': f.historial, 'meses_venta': f.meses_venta, 'promedio_min': f.promedio_min, 'cobertura': f.cobertura,
-                 'comprar_para': f.comprar_para, 'marca': f.marca, 'q': f.q, 'con_perdidas': '1' if f.con_perdidas else '0'} %}
+                 'comprar_para': f.comprar_para, 'sin_compra': f.sin_compra, 'marca': f.marca, 'q': f.q, 'con_perdidas': '1' if f.con_perdidas else '0'} %}
 <div class="dash pa container-fluid px-3 mt-2">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
     <div>
       <h4 class="mb-0"><i class="bi bi-hourglass-split" aria-hidden="true"></i> Productos próximos a agotarse</h4>
       <div class="text-muted small">Productos con buen movimiento (vendieron en al menos {{ f.meses_venta }} de los últimos {{ f.historial }} meses)
         cuya existencia disponible alcanza para menos de {{ f.cobertura }} mes{{ 'es' if f.cobertura != 1 }}.
-        Ventas del {{ periodo.inicio.strftime('%d/%m/%Y') }} al {{ periodo.fin.strftime('%d/%m/%Y') }}.</div>
+        Ventas del {{ periodo.inicio.strftime('%d/%m/%Y') }} al {{ periodo.fin.strftime('%d/%m/%Y') }}.
+        {% if f.sin_compra and periodo.ocultos %}
+        {% set ver = dict(params, sin_compra=0) %}
+        <br><i class="bi bi-eye-slash" aria-hidden="true"></i> Se ocultan <strong>{{ periodo.ocultos }}</strong> producto{{ 's' if periodo.ocultos != 1 }}
+        que no se compra{{ 'n' if periodo.ocultos != 1 }} hace más de {{ f.sin_compra }} año{{ 's' if f.sin_compra != 1 }} (ventas de promoción, ya no se traen) ·
+        <a href="{{ url_for('productos_agotarse.reporte_productos_agotarse', **ver) }}">verlos</a>{% endif %}</div>
     </div>
     {% if filas %}
     <a class="btn btn-verde btn-sm" href="{{ url_for('productos_agotarse.descargar_excel', **params) }}">
@@ -72,7 +77,7 @@
         </select></div>
       <div class="col-6 col-lg-1"><label class="form-label" for="promedio_min">Prom. mínimo</label>
         <input type="number" id="promedio_min" name="promedio_min" min="0" step="0.5" value="{{ f.promedio_min|round(1) }}" class="form-control form-control-sm" title="Unidades por mes"></div>
-      <div class="col-6 col-lg-2"><label class="form-label" for="cobertura">Se agota en menos de</label>
+      <div class="col-6 col-lg-1"><label class="form-label" for="cobertura">Se agota en menos de</label>
         <select id="cobertura" name="cobertura" class="form-select form-select-sm">
           {% for c in coberturas %}<option value="{{ c }}" {% if c == f.cobertura %}selected{% endif %}>{{ c }} mes{{ 'es' if c != 1 }}</option>{% endfor %}
         </select></div>
@@ -80,7 +85,11 @@
         <select id="comprar_para" name="comprar_para" class="form-select form-select-sm">
           {% for c in comprar_para %}<option value="{{ c }}" {% if c == f.comprar_para %}selected{% endif %}>{{ c }} m</option>{% endfor %}
         </select></div>
-      <div class="col-6 col-lg-2"><label class="form-label" for="marca">Marca</label>
+      <div class="col-6 col-lg-2"><label class="form-label" for="sin_compra">Ocultar sin comprar hace</label>
+        <select id="sin_compra" name="sin_compra" class="form-select form-select-sm" title="Productos que se venden pero ya no se compran (promociones / liquidación)">
+          {% for a in sin_compra %}<option value="{{ a }}" {% if a == f.sin_compra %}selected{% endif %}>{{ 'No ocultar' if not a else 'más de %d año%s'|format(a, 's' if a != 1 else '') }}</option>{% endfor %}
+        </select></div>
+      <div class="col-6 col-lg-1"><label class="form-label" for="marca">Marca</label>
         <input id="marca" name="marca" list="dl-marcas" value="{{ f.marca }}" class="form-control form-control-sm" placeholder="Todas" autocomplete="off"></div>
       <div class="col-6 col-lg-1"><label class="form-label" for="q">Buscar</label>
         <input type="search" id="q" name="q" value="{{ f.q }}" class="form-control form-control-sm" placeholder="Producto"></div>
@@ -159,7 +168,7 @@
           <td class="num"><span class="sugerido">{{ "{:,}".format(x.sugerido) }}</span>
             {% if x.sugerido > x.sugerido_sin_perdidas %}<div class="small" style="color: #9a3412" title="{{ num(x.perdidas) }} unid. registradas como venta perdida; sin ellas serían {{ x.sugerido_sin_perdidas }}">+{{ x.sugerido - x.sugerido_sin_perdidas }} v. perdidas</div>{% endif %}</td>
           <td class="num">{{ "{:,.2f}".format(x.sugerido * x.costo) }}</td>
-          <td class="small">{% if x.ultima_compra %}{{ x.ultima_compra.strftime('%d/%m/%Y') }}<div class="text-muted">hace {{ x.dias_compra }} días</div>{% else %}<span class="text-muted">sin compras</span>{% endif %}</td>
+          <td class="small">{% if x.ultima_compra %}{{ x.ultima_compra.strftime('%d/%m/%Y') }}<div class="text-muted">hace {{ x.dias_compra }} días</div>{% else %}<span class="text-muted">sin compras</span>{% if x.inventario_inicial %}<div class="text-muted">inventario inicial 2021</div>{% endif %}{% endif %}</td>
           <td class="small">{{ x.ultima_venta.strftime('%d/%m/%Y') if x.ultima_venta else '—' }}</td>
         </tr>
         {% if x.equivalentes %}

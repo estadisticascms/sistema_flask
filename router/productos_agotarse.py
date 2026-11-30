@@ -1,5 +1,9 @@
 """Productos próximos a agotarse: solo productos con buen movimiento (venden casi todos los meses)
-cuya existencia disponible (sin bodegas NHE) alcanza para menos de N meses."""
+cuya existencia disponible (sin bodegas NHE) alcanza para menos de N meses.
+
+Se ocultan (opcional, por defecto 2 años) los productos que no se compran hace más de N años aunque se hayan vendido en los
+últimos meses: son ventas de promoción / liquidación de algo que ya no se vuelve a traer. Si el producto nunca se compró, se usa
+su último ajuste de entrada (en 2021 = inventario inicial)."""
 import io
 import math
 from datetime import datetime, timedelta
@@ -19,6 +23,7 @@ productos_agotarse_bp = Blueprint("productos_agotarse", __name__)
 HISTORIAL = [3, 6, 12]          # meses para el promedio
 COBERTURAS = [1, 2, 3, 4, 6]    # "se agota en menos de N meses"
 COMPRAR_PARA = [1, 2, 3, 4, 6]
+SIN_COMPRA = [0, 1, 2, 3]       # ocultar los que no se compran hace más de N años (0 = no ocultar)
 DIAS_MES = 30.44                # meses móviles hacia atrás desde el último día con ventas
 MARCAS_EXCLUIDAS = ["CL"]       # códigos descontinuados (igual que el reporte anterior)
 VERDE, NARANJA = "027266", "FE6412"
@@ -43,6 +48,7 @@ def leer_filtros(args):
     return {"historial": historial, "meses_venta": meses_venta, "promedio_min": promedio_min,
             "cobertura": entero(args.get("cobertura"), COBERTURAS, 3),
             "comprar_para": entero(args.get("comprar_para"), COMPRAR_PARA, 3),
+            "sin_compra": entero(args.get("sin_compra"), SIN_COMPRA, 2),
             "marca": (args.get("marca") or "").strip(), "q": (args.get("q") or "").strip(),
             # por defecto las ventas perdidas se suman al sugerido; la casilla desmarcada manda "0"
             "con_perdidas": args.get("con_perdidas", "1") == "1"}
@@ -92,7 +98,7 @@ def calcular(f):
             if con_venta >= f["meses_venta"] and promedio >= f["promedio_min"] and promedio > 0:
                 candidatos[cod] = {"meses": list(reversed(meses)), "promedio": promedio, "meses_con_venta": con_venta}
         if not candidatos:
-            return [], {"inicio": inicio, "fin": fin}
+            return [], {"inicio": inicio, "fin": fin, "ocultos": 0}
 
         # 3) Catálogo (marca, filtros) y existencias sin bodegas NHE (mercadería faltante).
         #    Con miles de candidatos es más rápido leer todo una vez que consultar por lotes IN (...).
@@ -144,6 +150,11 @@ def calcular(f):
         compras = dict(en_lotes(cursor,
             "SELECT codigo_producto, MAX(fecha) FROM transacciones_inventario WHERE codigo_producto IN ({IN}) "
             "AND tipo_transaccion = 'ENTRADA' AND tipo_documento_origen = 'ORDEN COMPRA' GROUP BY codigo_producto", resultado))
+        # Los que nunca se compraron: último ajuste de entrada (en 2021 es el inventario inicial)
+        sin_compras = [c for c in resultado if not compras.get(c)]
+        ajustes = dict(en_lotes(cursor,
+            "SELECT codigo_producto, MAX(fecha) FROM transacciones_inventario WHERE codigo_producto IN ({IN}) "
+            "AND tipo_transaccion = 'AJUSTE ENTRADA' GROUP BY codigo_producto", sin_compras)) if sin_compras else {}
 
         # 6) Equivalentes (mismo grupo en Clasificación de productos): ¿hay del mismo producto en otra marca?
         vendido = {cod: sum(meses) for cod, meses in ventas.items()}
@@ -155,13 +166,25 @@ def calcular(f):
     for x in filas:
         x["ultima_compra"] = a_fecha(compras.get(x["codigo"])) if compras.get(x["codigo"]) else None
         x["dias_compra"] = (fin - x["ultima_compra"]).days if x["ultima_compra"] else None
+        x["ultimo_ajuste"] = a_fecha(ajustes.get(x["codigo"])) if ajustes.get(x["codigo"]) else None
+        x["inventario_inicial"] = bool(x["ultimo_ajuste"] and x["ultimo_ajuste"].year == 2021)
         x["ultima_venta"] = ultima_venta.get(x["codigo"])  # de las ventas del período (siempre venden en él)
         x["equivalentes"] = equivalentes.get(x["codigo"], [])
         x["eq_disponible"] = sum(max(e["disponible"], 0) for e in x["equivalentes"])
         x["eq_marcas"] = len({e["marca"] for e in x["equivalentes"] if e["marca"] != x["marca"]})
+    # Sin compras hace más de N años (o nunca compradas y sin ajuste reciente): ya no se traen, se ocultan
+    ocultos = 0
+    if f["sin_compra"]:
+        limite = fin - timedelta(days=round(365.25 * f["sin_compra"]))
+        def viejo(x):
+            referencia = x["ultima_compra"] or x["ultimo_ajuste"]
+            return referencia is None or referencia < limite
+        quedan = [x for x in filas if not viejo(x)]
+        ocultos = len(filas) - len(quedan)
+        filas = quedan
     # Primero lo que se agota antes; a igual cobertura, lo que más se vende
     filas.sort(key=lambda x: (x["cobertura"], -x["promedio"]))
-    return filas, {"inicio": inicio, "fin": fin}
+    return filas, {"inicio": inicio, "fin": fin, "ocultos": ocultos}
 
 
 def lista_marcas():
@@ -181,7 +204,7 @@ def reporte_productos_agotarse():
     filas, periodo = calcular(f)
     return render_template(
         "reporte_productos_agotarse.html", f=f, filas=filas, periodo=periodo, marcas=lista_marcas(),
-        historiales=HISTORIAL, coberturas=COBERTURAS, comprar_para=COMPRAR_PARA,
+        historiales=HISTORIAL, coberturas=COBERTURAS, comprar_para=COMPRAR_PARA, sin_compra=SIN_COMPRA,
         agotados=sum(1 for x in filas if x["disponible"] <= 0),
         menos_un_mes=sum(1 for x in filas if 0 < x["disponible"] and x["cobertura"] < 1),
         unidades=sum(x["sugerido"] for x in filas), costo=sum(x["sugerido"] * x["costo"] for x in filas),
@@ -266,7 +289,9 @@ def descargar_excel():
                 f"({periodo['inicio']:%d/%m/%Y} al {periodo['fin']:%d/%m/%Y}) y promedio ≥ {f['promedio_min']:g} unid./mes · "
                 f"Cobertura menor a {f['cobertura']} meses · Sugerido para {f['comprar_para']} meses"
                 f"{' (incluye ventas perdidas)' if f['con_perdidas'] else ''} · "
-                f"Disponible = existencia − bodegas NHE · Generado {datetime.now():%d/%m/%Y %H:%M}")
+                + (f"Sin los que no se compran hace más de {f['sin_compra']} año{'s' if f['sin_compra'] != 1 else ''} "
+                   f"({periodo['ocultos']} ocultos) · " if f["sin_compra"] else "")
+                + f"Disponible = existencia − bodegas NHE · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
 
     meses_cols = [f"Mes -{f['historial'] - i - 1}" if i < f["historial"] - 1 else "Último mes" for i in range(f["historial"])]
