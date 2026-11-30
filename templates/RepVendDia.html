@@ -12,15 +12,15 @@
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='reportes.css') }}">
 <style>
-  /* Tarjeta para compartir: angosta (se ve completa en el celular) y con letra grande */
-  #reporte { width: 620px; max-width: 100%; margin: 0 auto; background: #fff; border-radius: 14px; overflow: hidden;
+  /* Tarjeta para compartir: ancha y baja (vendedores en dos columnas) para que la imagen no salga tan larga */
+  #reporte { width: 980px; max-width: 100%; margin: 0 auto; background: #fff; border-radius: 14px; overflow: hidden;
              box-shadow: 0 2px 12px rgba(0,0,0,.08); font-family: 'Segoe UI', Arial, sans-serif; color: #1f1f1d; }
   #reporte .cab { background: #027266; color: #fff; padding: 14px 18px 12px; display: flex; align-items: center; gap: 12px; border-bottom: 5px solid #FE6412; }
   #reporte .cab img { height: 38px; background: #1f1f1d; border-radius: 8px; padding: 4px 8px; }
   #reporte .cab .t { font-size: 1.3rem; font-weight: 800; line-height: 1.1; }
   #reporte .cab .f { font-size: .95rem; opacity: .9; }
   #reporte .cuerpo { padding: 14px 18px 10px; }
-  #reporte .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #reporte .kpis { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
   #reporte .kpi2 { border-radius: 12px; padding: 10px 12px; background: #f6f5f1; }
   #reporte .kpi2.hoy { background: #e9f4f2; }
   #reporte .kpi2 .e { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #52514e; }
@@ -29,8 +29,13 @@
   #reporte .kpi2 .s { font-size: .82rem; color: #52514e; }
   #reporte .medidor { height: 7px; border-radius: 4px; overflow: hidden; display: flex; gap: 2px; margin: 6px 0 3px; }
   #reporte .delta-pos { color: #027266; font-weight: 700; } #reporte .delta-neg { color: #b42318; font-weight: 700; }
-  #reporte .mejor { display: flex; gap: 12px; align-items: center; margin-top: 12px; padding: 10px 14px; border-radius: 12px;
+  #reporte .mejor { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 12px;
                     background: linear-gradient(90deg, #fff1e8, #fff8f3); border: 1px solid #ffd2b8; }
+  #reporte .cuenta { display: grid; grid-template-columns: auto auto; justify-content: space-between; column-gap: 10px; font-size: .82rem;
+                     color: #52514e; margin-top: 4px; line-height: 1.35; }
+  #reporte .cuenta .dev { color: #b42318; font-weight: 700; }
+  #reporte .cuenta .neto { border-top: 1px solid #d9d6ce; font-weight: 800; color: #1f1f1d; }
+  #reporte .dev-v { display: block; font-size: .68rem; font-weight: 700; color: #b42318; white-space: nowrap; }
   #reporte .mejor .copa { font-size: 2rem; color: #FE6412; line-height: 1; }
   #reporte .mejor .e { font-size: .75rem; font-weight: 700; text-transform: uppercase; color: #9a3412; }
   #reporte .mejor .n { font-size: 1.2rem; font-weight: 800; }
@@ -45,28 +50,33 @@
   #reporte .armados .linea .txt { font-size: .95rem; font-weight: 700; color: #1f1f1d; }
   #reporte .armados .linea small { font-size: .78rem; font-weight: 600; color: #52514e; }
   #reporte .armados .m { font-size: .82rem; color: #52514e; text-align: right; line-height: 1.35; }
-  #reporte table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .95rem; }
+  #reporte table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .9rem; }
+  #reporte td.sep, #reporte th.sep { border-left: 2px solid #e3e1db; padding-left: 10px; }
   #reporte th { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #6b6a66; padding: 4px 6px;
                 border-bottom: 2px solid #e3e1db; text-align: left; }
   #reporte th.n, #reporte td.n { text-align: right; white-space: nowrap; }
-  #reporte td { padding: 6px 6px; border-bottom: 1px solid #f0eee9; vertical-align: middle; }
+  #reporte td { padding: 5px 6px; border-bottom: 1px solid #f0eee9; vertical-align: middle; }
   #reporte td.vend { font-weight: 600; line-height: 1.15; }
   #reporte td.vend .g { display: block; font-size: .7rem; font-weight: 400; color: #8a8984; text-transform: capitalize; }
   #reporte td.hoy { font-weight: 800; color: #027266; }
-  #reporte tr.sin-venta td { color: #a3a19a; } #reporte tr.sin-venta td.hoy { color: #a3a19a; font-weight: 400; }
-  #reporte tr.yo td { background: #fff1e8; }
+  #reporte td.sin-venta { color: #a3a19a; } #reporte td.hoy.sin-venta { color: #a3a19a; font-weight: 400; }
+  #reporte td.yo { background: #fff1e8; }
   #reporte .pos { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; align-items: center; justify-content: center;
                   font-weight: 800; font-size: .85rem; background: #eceae4; color: #52514e; }
   #reporte .pos.p1 { background: #f5b301; color: #fff; } #reporte .pos.p2 { background: #a8a9ad; color: #fff; } #reporte .pos.p3 { background: #c47a3a; color: #fff; }
   #reporte .barra-mes { height: 6px; background: #eceae4; border-radius: 3px; overflow: hidden; margin-top: 3px; }
   #reporte .barra-mes span { display: block; height: 100%; background: #FE6412; border-radius: 3px; }
   #reporte tr.total td { border-top: 2px solid #027266; border-bottom: 0; font-weight: 800; }
-  #reporte .cc { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 1px; margin: 3px 0 1px auto; width: 110px; }
+  #reporte .cc { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 1px; margin: 3px 0 1px auto; width: 90px; }
   #reporte .cc-txt { font-size: .68rem; font-weight: 600; color: #6b6a66; white-space: nowrap; }
   #reporte .cc-txt .cr { color: #027266; } #reporte .cc-txt .co { color: #c2410c; }
   #reporte .leyenda { font-size: .7rem; color: #6b6a66; }
   #reporte .leyenda i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 3px 0 6px; vertical-align: -1px; }
   #reporte .prods { margin-top: 14px; }
+  #reporte .prods .lista { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+  #reporte .resumen-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin-top: 6px; padding: 8px 10px;
+                            border-top: 2px solid #027266; font-weight: 800; font-size: .95rem; }
+  #reporte .resumen-total small { font-weight: 600; color: #52514e; font-size: .78rem; }
   #reporte .prods .tit { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #52514e;
                          display: flex; justify-content: space-between; border-bottom: 2px solid #e3e1db; padding-bottom: 3px; }
   #reporte .prod { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #f0eee9; }
@@ -77,7 +87,7 @@
   #reporte .prod .u { font-size: .78rem; color: #52514e; white-space: nowrap; }
   #reporte .prod .v { font-weight: 800; color: #027266; white-space: nowrap; width: 92px; text-align: right; }
   #reporte .pie { font-size: .72rem; color: #8a8984; padding: 6px 18px 12px; display: flex; justify-content: space-between; gap: 8px; }
-  .controles { max-width: 620px; margin: 0 auto 10px; }
+  .controles { max-width: 980px; margin: 0 auto 10px; }
   .controles .btn:focus-visible, .controles a:focus-visible { outline: 3px solid #FE6412; outline-offset: 2px; box-shadow: none; }
 </style>
 
@@ -127,6 +137,9 @@
           <div class="medidor" role="img" aria-label="Crédito {{ '%.0f'|format(pc) }}%, contado {{ '%.0f'|format(100 - pc) }}%">
             <span style="width: {{ pc }}%; background: #027266"></span><span style="width: {{ 100 - pc }}%; background: #FE6412"></span></div>
           <div class="s">Crédito {{ c(r.credito_dia) }} · Contado {{ c(r.contado_dia) }}</div>
+          {% if r.dev_dia %}<div class="cuenta"><span>Venta</span><span>{{ c(r.total_dia + r.dev_dia) }}</span>
+            <span class="dev">− Devoluciones</span><span class="dev">{{ c(r.dev_dia) }}</span>
+            <span class="neto">Neto</span><span class="neto">{{ c(r.total_dia) }}</span></div>{% endif %}
           <div class="s">{{ r.facturas_dia }} facturas · {{ r.vendieron }} vendedores
             {% if r.vs_promedio is not none %}· <span class="{{ 'delta-pos' if r.vs_promedio >= 0 else 'delta-neg' }}">{{ "%+.0f"|format(r.vs_promedio) }}%</span> vs prom.{% endif %}</div>
           {% else %}<div class="s">Sin ventas este día</div>{% endif %}
@@ -137,11 +150,13 @@
           <div class="s">Del 1 al {{ dia.day }} · {{ r.dias_mes }} días con venta</div>
           <div class="s">Promedio diario {{ c(r.promedio) }}</div>
           <div class="s">{{ "{:,}".format(r.facturas_mes) }} facturas</div>
+          {% if r.dev_mes %}<div class="cuenta"><span>Venta</span><span>{{ c(r.total_mes + r.dev_mes) }}</span>
+            <span class="dev">− Devoluciones</span><span class="dev">{{ c(r.dev_mes) }}</span>
+            <span class="neto">Neto</span><span class="neto">{{ c(r.total_mes) }}</span></div>{% endif %}
         </div>
-      </div>
-
+        <div class="d-flex flex-column gap-2">
       {% if r.mejor_dia %}
-      <div class="mejor">
+      <div class="mejor flex-grow-1">
         <i class="bi bi-trophy-fill copa" aria-hidden="true"></i>
         <div class="flex-grow-1">
           <div class="e">Mejor vendedor del día</div>
@@ -152,6 +167,9 @@
       {% endif %}
       {% if r.mejor_mes %}<div class="lider-mes"><i class="bi bi-star-fill" style="color: #FE6412" aria-hidden="true"></i>
         Líder del mes: <strong>{{ r.mejor_mes.vendedor }}</strong> con {{ c(r.mejor_mes.mes) }} ({{ "%.0f"|format(r.mejor_mes.pct_mes) }}% del mes)</div>{% endif %}
+        </div>
+      </div>
+
 
       {% if armados %}
       <div class="armados">
@@ -172,33 +190,47 @@
       {% endif %}
 
       {% set max_mes = (r.filas | map(attribute='mes') | max) or 1 %}
+      {% set mitad = ((r.filas|length) + 1) // 2 %}
+      {% macro celdas(f, primera) %}
+        {% if f %}
+        {% set cls = ('sin-venta ' if not f.dia else '') ~ ('yo' if f.vendedor == vendedor else '') %}
+        <td class="{{ cls }} {{ '' if primera else 'sep' }}">{% if f.pos_dia %}<span class="pos {{ 'p' ~ f.pos_dia if f.pos_dia <= 3 }}">{{ f.pos_dia }}</span>{% else %}<span class="pos">–</span>{% endif %}</td>
+        <td class="vend {{ cls }}">{{ f.vendedor }}<span class="g">{{ f.grupo|lower }}</span></td>
+        <td class="n hoy {{ cls }}">{% if f.dia %}{{ c(f.dia) }}
+          {% set pcv = (f.dia_credito / f.dia * 100) if f.dia > 0 else 0 %}
+          <div class="cc" role="img" aria-label="Crédito {{ '%.0f'|format(pcv) }}%"><span style="width: {{ pcv }}%; background: #027266"></span><span style="width: {{ 100 - pcv }}%; background: #FE6412"></span></div>
+          <div class="cc-txt"><span class="cr">Cr {{ k(f.dia_credito) }}</span> · <span class="co">Co {{ k(f.dia_contado) }}</span></div>
+          {% else %}—{% endif %}
+          {% if f.dia_dev %}<span class="dev-v">Dev. −{{ k(f.dia_dev) }}</span>{% endif %}</td>
+        <td class="n {{ cls }}">{{ c(f.mes) }} <span class="text-muted" style="font-size: .7rem">#{{ f.pos_mes or '–' }}</span>
+          <div class="barra-mes"><span style="width: {{ ([f.mes, 0]|max / max_mes * 100)|round(1) }}%"></span></div>
+          {% if f.mes_dev %}<span class="dev-v">Dev. −{{ k(f.mes_dev) }}</span>{% endif %}</td>
+        {% else %}<td class="{{ '' if primera else 'sep' }}"></td><td></td><td></td><td></td>{% endif %}
+      {% endmacro %}
       <table>
-        <thead><tr><th style="width: 36px">#</th><th>Vendedor</th>
+        <thead><tr>
+          {% for lado in (1, 2) %}
+          <th class="{{ 'sep' if lado == 2 }}" style="width: 34px">#</th><th>Vendedor</th>
           <th class="n">Hoy <span class="leyenda" style="text-transform: none; font-weight: 400"><i style="background: #027266"></i>Cr<i style="background: #FE6412"></i>Co</span></th>
-          <th class="n" style="width: 170px">Acumulado mes</th></tr></thead>
+          <th class="n">Acumulado mes</th>
+          {% endfor %}</tr></thead>
         <tbody>
-          {% for f in r.filas %}
-          <tr class="{{ 'sin-venta' if not f.dia }} {{ 'yo' if f.vendedor == vendedor }}">
-            <td>{% if f.pos_dia %}<span class="pos {{ 'p' ~ f.pos_dia if f.pos_dia <= 3 }}">{{ f.pos_dia }}</span>{% else %}<span class="pos">–</span>{% endif %}</td>
-            <td class="vend">{{ f.vendedor }}<span class="g">{{ f.grupo|lower }}</span></td>
-            <td class="n hoy">{% if f.dia %}{{ c(f.dia) }}
-              {% set pcv = (f.dia_credito / f.dia * 100) if f.dia > 0 else 0 %}
-              <div class="cc" role="img" aria-label="Crédito {{ '%.0f'|format(pcv) }}%"><span style="width: {{ pcv }}%; background: #027266"></span><span style="width: {{ 100 - pcv }}%; background: #FE6412"></span></div>
-              <div class="cc-txt"><span class="cr">Cr {{ k(f.dia_credito) }}</span> · <span class="co">Co {{ k(f.dia_contado) }}</span></div>
-              {% else %}—{% endif %}</td>
-            <td class="n">{{ c(f.mes) }} <span class="text-muted" style="font-size: .72rem">#{{ f.pos_mes or '–' }}</span>
-              <div class="barra-mes"><span style="width: {{ (f.mes / max_mes * 100)|round(1) }}%"></span></div></td>
-          </tr>
+          {% for i in range(mitad) %}
+          <tr>{{ celdas(r.filas[i], True) }}{{ celdas(r.filas[i + mitad] if i + mitad < r.filas|length else none, False) }}</tr>
           {% endfor %}
-          <tr class="total"><td></td><td>Total</td><td class="n" style="color: #027266">{{ c(r.total_dia) }}
-            <div class="cc-txt"><span class="cr">Cr {{ k(r.credito_dia) }}</span> · <span class="co">Co {{ k(r.contado_dia) }}</span></div></td><td class="n">{{ c(r.total_mes) }}</td></tr>
         </tbody>
       </table>
+      <div class="resumen-total">
+        <span>Total del día <span style="color: #027266">{{ c(r.total_dia) }}</span>
+          <small>Cr {{ k(r.credito_dia) }} · Co {{ k(r.contado_dia) }}{% if r.dev_dia %} · <span style="color: #b42318">Dev. −{{ k(r.dev_dia) }}</span>{% endif %}</small></span>
+        <span>Acumulado del mes {{ c(r.total_mes) }}{% if r.dev_mes %} <small><span style="color: #b42318">Dev. −{{ k(r.dev_mes) }}</span></small>{% endif %}</span>
+      </div>
 
       {% if r.productos %}
       <div class="prods">
         <div class="tit"><span><i class="bi bi-box-seam" aria-hidden="true"></i> Top 5 productos del día</span>
           <span style="text-transform: none; font-weight: 400">{{ r.total_productos }} productos vendidos</span></div>
+        <div class="lista">
         {% for p in r.productos %}
         <div class="prod">
           <span class="pos {{ 'p' ~ loop.index if loop.index <= 3 }}">{{ loop.index }}</span>
@@ -207,11 +239,12 @@
           <span class="v">{{ c(p.venta) }}</span>
         </div>
         {% endfor %}
+        </div>
       </div>
       {% endif %}
       {% endif %}
     </div>
-    <div class="pie"><span>Venta neta sin IVA, menos devoluciones. Cr = crédito, Co = contado. # mes = posición en el acumulado. Productos: venta sin IVA.</span><span>Grupo Comersa · <span id="fechaImagen"></span></span></div>
+    <div class="pie"><span>Venta neta sin IVA, menos devoluciones cerradas (sin IVA): Dev. = lo que se restó. Cr = crédito, Co = contado. # mes = posición en el acumulado. Productos: venta sin IVA.</span><span>Grupo Comersa · <span id="fechaImagen"></span></span></div>
   </div>
 </div>
 {% endblock %}
@@ -238,13 +271,13 @@
   }
   // Recomendado: partes de máximo 1600 px de alto, WhatsApp las envía sin reducir
   document.getElementById('btnWhatsapp').addEventListener('click', (e) => conEspera(e.currentTarget, async () => {
-    const partes = await ImagenReporte.partes(tarjeta, { titulo });
+    const partes = await ImagenReporte.partes(tarjeta, { titulo, ancho: 980 });
     const r = await ImagenReporte.guardar(partes, nombre);
     if (r === 'descargado') avisar(partes.length > 1 ? `✓ ${partes.length} imágenes descargadas: envíelas juntas en el mismo mensaje` : '✓ Imagen descargada');
   }));
   // Una sola imagen grande (enviar con HD activado o como documento)
   document.getElementById('btnImagen').addEventListener('click', (e) => conEspera(e.currentTarget, async () => {
-    const r = await ImagenReporte.guardar([await ImagenReporte.una(tarjeta)], nombre);
+    const r = await ImagenReporte.guardar([await ImagenReporte.una(tarjeta, { ancho: 980, escala: 2 })], nombre);
     if (r === 'descargado') avisar('✓ Descargada. En WhatsApp actívele «HD» al enviarla, o mándela como documento');
   }));
   // Copiar al portapapeles para pegar directo en WhatsApp Web (solo si el navegador lo permite)
@@ -252,7 +285,7 @@
   if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
     btnCopiar.hidden = false;
     btnCopiar.addEventListener('click', (e) => conEspera(e.currentTarget, async () => {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': ImagenReporte.una(tarjeta) })]);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': ImagenReporte.una(tarjeta, { ancho: 980, escala: 2 }) })]);
       avisar('✓ Imagen copiada: péguela en WhatsApp con Ctrl+V y active «HD» antes de enviar');
     }));
   }

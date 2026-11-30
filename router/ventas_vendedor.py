@@ -104,6 +104,7 @@ def resumen_dia(dia, obtener_reporte):
         d, m = del_dia.get(nombre), del_mes.get(nombre)
         filas.append({"vendedor": nombre, "grupo": (d or m)["grupo"],
                       "dia": d["total"] if d else 0.0, "dia_credito": d["credito"] if d else 0.0, "dia_contado": d["contado"] if d else 0.0,
+                      "dia_dev": d["devoluciones"] if d else 0.0, "mes_dev": m["devoluciones"] if m else 0.0,
                       "mes": m["total"] if m else 0.0, "pos_mes": m["posicion"] if m else None, "pct_mes": m["pct"] if m else 0.0})
     # Orden: lo vendido hoy; los que no vendieron hoy van al final según su acumulado
     filas.sort(key=lambda f: (-f["dia"], -f["mes"]))
@@ -126,7 +127,9 @@ def resumen_dia(dia, obtener_reporte):
         "productos": productos[:5], "total_productos": len(productos), "venta_productos": sum(p["venta"] for p in productos),
         "filas": filas, "inicio": inicio,
         "total_dia": total_dia, "credito_dia": sum(f["dia_credito"] for f in filas), "contado_dia": sum(f["dia_contado"] for f in filas),
-        "total_mes": total_mes, "dias_mes": dias_mes, "facturas_dia": facturas_dia, "facturas_mes": facturas_mes,
+        "total_mes": total_mes, "dias_mes": dias_mes,
+        # devoluciones cerradas (sin IVA) que ya están restadas del total: venta = total + devoluciones
+        "dev_dia": sum(f["dia_dev"] for f in filas), "dev_mes": sum(f["mes_dev"] for f in filas), "facturas_dia": facturas_dia, "facturas_mes": facturas_mes,
         "promedio": promedio, "vs_promedio": (total_dia / promedio - 1) * 100 if promedio and total_dia else None,
         "mejor_dia": con_venta[0] if con_venta else None, "mejor_mes": lider_mes if lider_mes and lider_mes["mes"] > 0 else None,
         "vendieron": len(con_venta),

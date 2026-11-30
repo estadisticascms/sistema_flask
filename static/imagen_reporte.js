@@ -79,7 +79,9 @@ window.ImagenReporte = (function () {
     },
     /** Partes que WhatsApp no reduce (lista de Blob). */
     async partes(el, { ancho = 620, titulo = '' } = {}) {
-      const escala = 2;   // 620 × 2 = 1240 px de ancho: nítido en cualquier celular
+      // 620 × 2 = 1240 px de ancho: nítido en cualquier celular. Tarjetas más anchas: que el ancho no pase de ~1560 px (WhatsApp
+      // reduce lo que pasa de 1600 por cualquier lado)
+      const escala = Math.min(2, (MAX_ALTO - 40) / ancho);
       const { canvas, cortes } = await capturar(el, escala, ancho);
       if (canvas.height <= MAX_ALTO) return [await aBlob(canvas)];
       return Promise.all(partir(canvas, cortes, titulo).map(aBlob));
