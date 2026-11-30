@@ -138,7 +138,7 @@
         <tr>
           <td class="meta">{{ desde + loop.index }}</td>
           <td class="prod"><div class="desc">{{ x.nombre }}</div>
-            <div class="meta"><strong>{{ x.numero_parte }}</strong> · {{ x.codigo }}{% if x.familia %} · {{ x.familia }}{% endif %}</div></td>
+            <div class="meta"><strong>{{ x.numero_parte }}</strong> · {{ x.codigo }}{% if x.segmento %} · {{ x.segmento }}{% endif %}{% if x.familia %} · {{ x.familia }}{% endif %}</div></td>
           <td>{{ x.marca or '—' }}</td>
           <td>{% if x.aplicacion %}<div class="info-txt" title="{{ x.aplicacion }}">{{ x.aplicacion }}</div>{% else %}<span class="falta"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Falta</span>{% endif %}</td>
           <td>{% if x.equivalencias %}<div class="info-txt" title="{{ x.equivalencias }}">{{ x.equivalencias }}</div>{% else %}<span class="falta"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Falta</span>{% endif %}</td>

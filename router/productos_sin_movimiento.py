@@ -81,7 +81,7 @@ def calcular(f):
         cursor.execute(f"""
             SELECT /*+ NO_INDEX(c) */ p.`Codigo Producto`, p.Nombre, p.`Numero Parte`, p.Marca, p.Moneda,
                    p.`Costo Promedio`, p.`Ultimo Costo`, p.`Precio 1`, p.`Precio 2`, p.`Precio 3`, p.`Precio 4`, c.familia,
-                   p.`Descripcion Larga`, p.Equivalencias
+                   p.`Descripcion Larga`, p.Equivalencias, c.segmento
             FROM catalogo_productos p LEFT JOIN clase_prod c ON c.codigo = p.`Codigo Producto`
             WHERE {' AND '.join(where)}
         """, params)
@@ -112,7 +112,7 @@ def calcular(f):
 
     filas = []
     for cod, r in catalogo.items():
-        _, nombre, parte, marca, moneda, costo_prom, ultimo_costo, p1, p2, p3, p4, familia, aplicacion, equivalencias = r
+        _, nombre, parte, marca, moneda, costo_prom, ultimo_costo, p1, p2, p3, p4, familia, aplicacion, equivalencias, segmento = r
         precios = [p1, p2, p3, p4]
         aplicacion = aplicacion.strip() if tiene_valor(aplicacion) else ""
         equivalencias = equivalencias.strip() if tiene_valor(equivalencias) else ""
@@ -130,7 +130,7 @@ def calcular(f):
         uv = ultima_venta.get(cod)
         ingreso = ingresos.get(cod)
         filas.append({
-            "codigo": cod, "nombre": nombre, "numero_parte": parte, "marca": marca, "familia": familia,
+            "codigo": cod, "nombre": nombre, "numero_parte": parte, "marca": marca, "segmento": segmento, "familia": familia,
             "aplicacion": aplicacion, "equivalencias": equivalencias,
             "existencia": total, "nhe": nhe, "costo_promedio": costo_prom, "ultimo_costo": ultimo_costo,
             "valor": total * (costo_prom or ultimo_costo), "precios": lista,
@@ -205,7 +205,7 @@ def descargar_excel():
                 f"Valor = existencia × costo promedio · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
 
-    columnas = [("Código", 11), ("Nº parte", 20), ("Descripción", 36), ("Marca", 14), ("Familia", 20),
+    columnas = [("Código", 11), ("Nº parte", 20), ("Descripción", 36), ("Marca", 14), ("Segmento", 16), ("Familia", 20),
                 ("Información", 16), ("Aplicación", 40), ("Equivalencias", 30),
                 ("Existencia", 10), ("En NHE", 8), ("Costo promedio C$", 13), ("Último costo C$", 13), ("Valor inventario C$", 15),
                 ("Último ingreso", 12), ("Cant. último ingreso", 11), ("Última venta", 12), ("Meses sin venta", 10)]
@@ -224,20 +224,20 @@ def descargar_excel():
     ws["A3"], ws["B3"] = "Tipo de cambio", f["tc"]
     ws["A3"].font = Font(bold=True)
     for n, x in enumerate(filas, start=ft + 1):
-        valores = [x["codigo"], x["numero_parte"], x["nombre"], x["marca"], x["familia"], estado_info(x),
+        valores = [x["codigo"], x["numero_parte"], x["nombre"], x["marca"], x["segmento"], x["familia"], estado_info(x),
                    x["aplicacion"][:500], x["equivalencias"][:500], x["existencia"], x["nhe"],
                    round(x["costo_promedio"], 4), round(x["ultimo_costo"], 4), round(x["valor"], 2),
                    x["ultimo_ingreso"], x["cantidad_ingreso"], x["ultima_venta"],
                    round(x["meses_sin_venta"], 1) if x["meses_sin_venta"] is not None else "Sin venta"]
         for col, v in enumerate(valores, start=1):
             ws.cell(row=n, column=col, value=v)
-        for col in (11, 12, 13):
+        for col in (12, 13, 14):
             ws.cell(row=n, column=col).number_format = "#,##0.00"
-        for col in (14, 16):
+        for col in (15, 17):
             ws.cell(row=n, column=col).number_format = "dd/mm/yyyy"
         if x["aplicacion"] == "" or x["equivalencias"] == "":
-            ws.cell(row=n, column=6).font = Font(bold=True, color="B42318")
-        costo = f"IF(L{n}>0,L{n},K{n})"
+            ws.cell(row=n, column=7).font = Font(bold=True, color="B42318")
+        costo = f"IF(M{n}>0,M{n},L{n})"
         col = len(valores) + 1
         for p in x["precios"]:
             usd, cs, mg = (get_column_letter(col + k) for k in range(3))
@@ -252,7 +252,7 @@ def descargar_excel():
     if filas:
         tot = ft + len(filas) + 1
         ws.cell(row=tot, column=1, value="TOTAL").font = Font(bold=True)
-        for col, fmt in ((9, "#,##0"), (13, "#,##0.00")):
+        for col, fmt in ((10, "#,##0"), (14, "#,##0.00")):
             letra = get_column_letter(col)
             c = ws.cell(row=tot, column=col, value=f"=SUM({letra}{ft + 1}:{letra}{tot - 1})")
             c.font = Font(bold=True)
