@@ -293,9 +293,11 @@ def descargar_excel():
                    f"({periodo['ocultos']} ocultos) · " if f["sin_compra"] else "")
                 + f"Disponible = existencia − bodegas NHE · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
+    ws["A3"] = "Filas en verde = el producto tiene equivalentes (mismo grupo en Clasificación de productos); verde más fuerte = hay existencia disponible en algún equivalente."
+    ws["A3"].font = Font(size=9, italic=True, color=VERDE)
 
     meses_cols = [f"Mes -{f['historial'] - i - 1}" if i < f["historial"] - 1 else "Último mes" for i in range(f["historial"])]
-    columnas = ([("Código", 11), ("Nº parte", 20), ("Descripción", 36), ("Marca", 14), ("Familia", 20), ("Subfamilia", 22)]
+    columnas = ([("Código", 11), ("Nº parte", 20), ("Descripción", 36), ("Marca", 14), ("Segmento", 16), ("Familia", 20), ("Subfamilia", 22)]
                 + [(m, 9) for m in meses_cols]
                 + [("Prom. mensual", 11), ("Meses con venta", 9), ("Ventas perdidas (unid.)", 10), ("Existencia", 10),
                    ("En NHE", 8), ("Disponible", 10), ("Cobertura (meses)", 10), ("Sugerido sin ventas perdidas", 12),
@@ -312,8 +314,10 @@ def descargar_excel():
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.row_dimensions[ft].height = 42
     resaltado = PatternFill("solid", fgColor="FFF1E8")
+    con_eq = PatternFill("solid", fgColor="E6F2F0")         # tiene equivalentes
+    con_eq_disp = PatternFill("solid", fgColor="BFE0DA")    # y hay existencia en alguno
     for n, x in enumerate(filas, start=ft + 1):
-        valores = ([x["codigo"], x["numero_parte"], x["nombre"], x["marca"], x["familia"], x["subfamilia"]]
+        valores = ([x["codigo"], x["numero_parte"], x["nombre"], x["marca"], x["segmento"], x["familia"], x["subfamilia"]]
                    + [round(m, 2) for m in x["meses"]]
                    + [round(x["promedio"], 2), x["meses_con_venta"], x["perdidas"] or None, x["existencia"], x["nhe"],
                       x["disponible"], round(x["cobertura"], 2), x["sugerido_sin_perdidas"], x["sugerido"], round(x["costo"], 2),
@@ -321,8 +325,14 @@ def descargar_excel():
                       x["grupo"], len(x["equivalentes"]) or None, x["eq_disponible"] if x["equivalentes"] else None,
                       "; ".join(f"{e['marca']} {e['codigo']} ({e['numero_parte'] or 's/n'}): disp. {e['disponible']:,.0f}"
                                 for e in x["equivalentes"]) or None])
+        relleno = (con_eq_disp if x["eq_disponible"] > 0 else con_eq) if x["equivalentes"] else None
         for i, v in enumerate(valores, start=1):
-            ws.cell(row=n, column=i, value=v)
+            c = ws.cell(row=n, column=i, value=v)
+            if relleno:
+                c.fill = relleno
+        if x["equivalentes"]:
+            for nombre in ("Equivalentes", "Disponible en equivalentes", "Detalle equivalentes"):
+                ws.cell(row=n, column=col[nombre]).font = Font(bold=True, color=VERDE)
         for nombre in ("Último costo C$", "Costo sugerido C$"):
             ws.cell(row=n, column=col[nombre]).number_format = "#,##0.00"
         for nombre in ("Última compra", "Última venta"):
