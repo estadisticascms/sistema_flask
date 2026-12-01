@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from flask import Blueprint, flash, redirect, render_template, request, send_file, session, url_for
 from openpyxl import Workbook
+from openpyxl.formatting.rule import FormatObject, IconSet, Rule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -257,6 +258,23 @@ def excel():
     ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n_col)
     ws.cell(row=2, column=1).alignment = Alignment(horizontal="center")
 
+    if len(fechas) > 1:
+        ws.cell(row=3, column=1, value="Flechas en unidades y costo U$: verde = subió, roja = bajó, amarilla = igual que el mes anterior").font =             Font(size=9, italic=True, color="52514E")
+        ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n_col)
+        ws.cell(row=3, column=1).alignment = Alignment(horizontal="center")
+
+    def flechas(fila):
+        """Ícono en unidades y costo U$ de cada mes contra la misma celda del mes anterior (no se puede usar referencia relativa:
+        una regla por celda con la celda anterior fija)."""
+        for j in range(1, len(fechas)):
+            for k in (0, 2):
+                col = 3 + 3 * j + k
+                previa = f"${get_column_letter(col - 3)}${fila}"
+                regla = Rule(type="iconSet", iconSet=IconSet(iconSet="3Arrows", showValue=None, reverse=None, cfvo=[
+                    FormatObject(type="percent", val=0), FormatObject(type="num", val=previa, gte=True),
+                    FormatObject(type="num", val=previa, gte=False)]))
+                ws.conditional_formatting.add(f"{get_column_letter(col)}{fila}", regla)
+
     fila = 4
     totales_filas = []
 
@@ -292,6 +310,7 @@ def excel():
                 ws.cell(row=fila, column=col + 2, value=f"={get_column_letter(col + 1)}{fila}/{r['tcs'][fechas[j]]:g}").number_format = fmt_d
             for i in range(1, n_col + 1):
                 ws.cell(row=fila, column=i).border = borde
+            flechas(fila)
             fila += 1
         for i in range(3, n_col + 1):
             letra = get_column_letter(i)
@@ -300,6 +319,7 @@ def excel():
             c.number_format = [fmt_u, fmt_c, fmt_d][(i - 3) % 3]
             c.border = Border(top=Side(style="medium", color=VERDE))
         ws.cell(row=fila, column=2, value=f"Total {s['titulo'].lower()}").font = Font(bold=True)
+        flechas(fila)
         totales_filas.append(fila)
         fila += 2
 
@@ -310,11 +330,12 @@ def excel():
         c.font = Font(bold=True, size=12, color=VERDE)
         c.number_format = [fmt_u, fmt_c, fmt_d][(i - 3) % 3]
         c.fill = PatternFill("solid", fgColor="E9F4F2")
+    flechas(fila)
 
     ws.column_dimensions["A"].width = 7
     ws.column_dimensions["B"].width = 32
     for j in range(len(fechas)):
-        for k, ancho in enumerate((13, 18, 15)):
+        for k, ancho in enumerate((15, 18, 17)):   # espacio para la flecha
             ws.column_dimensions[get_column_letter(3 + 3 * j + k)].width = ancho
     ws.freeze_panes = "C4"
     ws.page_setup.orientation = "landscape"
