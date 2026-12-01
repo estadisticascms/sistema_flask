@@ -17,6 +17,10 @@
     <div class="col-md-2">
       <button type="submit" class="btn btn-primary btn-sm w-100">Filtrar</button>
     </div>
+    <div class="col-md-2">
+      <a class="btn btn-success btn-sm w-100" href="{{ url_for('reporte_ventas_excel', fecha_inicio=fecha_inicio, fecha_fin=fecha_fin) }}">
+        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>
+    </div>
   </form>
 
   <!-- Gráfico de vendedores -->

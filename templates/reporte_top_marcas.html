@@ -18,6 +18,10 @@
         <div class="col-md-2">
             <button type="submit" class="btn btn-sm btn-success w-100">🔍 Filtrar</button>
         </div>
+        <div class="col-md-2">
+            <a class="btn btn-sm btn-outline-success w-100" href="{{ url_for('top_marcas.excel_top_marcas', fecha_inicio=fecha_inicio, fecha_fin=fecha_fin) }}">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>
+        </div>
     </form>
 
     <!-- Tabla completa -->

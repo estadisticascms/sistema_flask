@@ -740,6 +740,137 @@ def reporte_ventas():
     return render_template("reporte_ventas.html", **datos)
 
 
+@app.route("/reporte_ventas/excel", methods=["GET"])
+@requiere_acceso("reporte_ventas")
+def reporte_ventas_excel():
+    """Mismo detalle de la pantalla (grupo › vendedor › mes y tipo de venta, con subtotales) + hoja de neto por vendedor y mes."""
+    import io
+    from flask import send_file
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    fecha_inicio = request.args.get("fecha_inicio", datetime.today().strftime("%Y-%m-%d"))
+    fecha_fin = request.args.get("fecha_fin", datetime.today().strftime("%Y-%m-%d"))
+    d = obtener_reporte_ventas(fecha_inicio, fecha_fin)
+    verde, naranja = "027266", "FE6412"
+    fmt_c = '"C$" #,##0.00;[Red]-"C$" #,##0.00;"C$" -'
+    fmt_p = '0.00"%"'
+    linea = Side(style="thin", color="BFBFBF")
+    borde = Border(left=linea, right=linea, top=linea, bottom=linea)
+    blanco = Font(bold=True, color="FFFFFF")
+
+    def periodo_txt():
+        try:
+            a, b = (datetime.strptime(x, "%Y-%m-%d") for x in (fecha_inicio, fecha_fin))
+            return f"del {a:%d/%m/%Y} al {b:%d/%m/%Y}"
+        except ValueError:
+            return f"del {fecha_inicio} al {fecha_fin}"
+
+    def titulo(ws, texto, ancho):
+        ws.cell(row=1, column=1, value=texto).font = Font(bold=True, size=13, color=verde)
+        ws.cell(row=2, column=1, value=f"Período {periodo_txt()} · Neto = venta neta − devoluciones (sin IVA)").font = Font(size=9, color="52514E")
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ancho)
+        ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ancho)
+
+    def encabezado(ws, fila, textos):
+        for i, t in enumerate(textos, start=1):
+            c = ws.cell(row=fila, column=i, value=t)
+            c.font, c.fill, c.border = blanco, PatternFill("solid", fgColor=verde), borde
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    def numeros(ws, fila, ini, valores, fuente=None, relleno=None):
+        for j, v in enumerate(valores):
+            c = ws.cell(row=fila, column=ini + j, value=round(float(v or 0), 2))
+            c.number_format = fmt_p if j == 4 else fmt_c
+            c.border = borde
+            if fuente:
+                c.font = fuente
+            if relleno:
+                c.fill = relleno
+
+    def montos(x, pct):
+        return [x["subtotal"], x["descuento"], x["devoluciones"], x["neto"], pct, x["iva"], x["total"]]
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Detalle"
+    cols = ["Grupo", "Vendedor", "Mes", "Venta", "Sub-Total", "Descuento", "Devoluciones", "Neto", "% Neto", "IVA", "Total"]
+    titulo(ws, "VENTAS POR VENDEDOR (DETALLE)", len(cols))
+    encabezado(ws, 4, cols)
+    fila = 5
+    gris, gris2 = PatternFill("solid", fgColor="F3F2EF"), PatternFill("solid", fgColor="E9F4F2")
+    for tipo, g in d["grupos"].items():
+        tipo_txt = tipo or "SIN GRUPO"
+        for vendedor, data in g["vendedores"].items():
+            for r in data["filas"]:
+                for i, v in enumerate([tipo_txt, vendedor, r["Mes"], (r["Venta"] or "").upper()], start=1):
+                    ws.cell(row=fila, column=i, value=v).border = borde
+                numeros(ws, fila, 5, [r["Subtotal"], r["Descuento"], r["DevTotal"], r["Neto_Ajustado"], r["Porcentaje"], r["Iva"], r["Total"]])
+                fila += 1
+            ws.cell(row=fila, column=1, value=tipo_txt).font = Font(bold=True)
+            ws.cell(row=fila, column=2, value=f"Total {vendedor}").font = Font(bold=True)
+            for i in range(1, 5):
+                ws.cell(row=fila, column=i).fill = gris
+                ws.cell(row=fila, column=i).border = borde
+            numeros(ws, fila, 5, montos(data, data["porcentaje"]), Font(bold=True), gris)
+            fila += 1
+        ws.cell(row=fila, column=1, value=f"TOTAL {tipo_txt}").font = Font(bold=True, color=verde)
+        for i in range(1, 5):
+            ws.cell(row=fila, column=i).fill = gris2
+            ws.cell(row=fila, column=i).border = borde
+        numeros(ws, fila, 5, montos(g, g.get("porcentaje", 0)), Font(bold=True, color=verde), gris2)
+        fila += 2
+    ws.cell(row=fila, column=1, value="TOTAL GENERAL").font = Font(bold=True, size=12, color=naranja)
+    numeros(ws, fila, 5, [d["total_subtotal"], d["total_descuento"], d["total_dev"], d["total_neto"], 100 if d["total_neto"] else 0,
+                          d["total_iva"], d["total_general"]], Font(bold=True, size=12, color=naranja))
+    for letra, ancho in zip("ABCDEFGHIJK", (22, 34, 9, 10, 17, 15, 15, 17, 9, 15, 17)):
+        ws.column_dimensions[letra].width = ancho
+    ws.freeze_panes = "E5"
+    ws.auto_filter.ref = f"A4:K{fila - 2}"
+
+    # Hoja 2: neto por vendedor y mes
+    meses = sorted({r["Mes"] for g in d["grupos"].values() for v in g["vendedores"].values() for r in v["filas"]})
+    ws2 = wb.create_sheet("Neto por mes")
+    cols2 = ["Grupo", "Vendedor"] + meses + ["Total", "% Neto"]
+    titulo(ws2, "NETO POR VENDEDOR Y MES", len(cols2))
+    encabezado(ws2, 4, cols2)
+    fila = 5
+    por_mes = {}
+    for tipo, g in d["grupos"].items():
+        for vendedor, data in g["vendedores"].items():
+            ws2.cell(row=fila, column=1, value=tipo or "SIN GRUPO").border = borde
+            ws2.cell(row=fila, column=2, value=vendedor).border = borde
+            for j, m in enumerate(meses):
+                v = data["netos_por_mes"].get(m, 0)
+                por_mes[m] = por_mes.get(m, 0) + v
+                c = ws2.cell(row=fila, column=3 + j, value=round(float(v), 2))
+                c.number_format, c.border = fmt_c, borde
+            c = ws2.cell(row=fila, column=3 + len(meses), value=round(float(data["neto"]), 2))
+            c.number_format, c.border, c.font = fmt_c, borde, Font(bold=True)
+            c = ws2.cell(row=fila, column=4 + len(meses), value=round(float(data["porcentaje"]), 2))
+            c.number_format, c.border = fmt_p, borde
+            fila += 1
+    ws2.cell(row=fila, column=2, value="TOTAL").font = Font(bold=True, color=naranja)
+    for j, v in enumerate([por_mes.get(m, 0) for m in meses] + [d["total_neto"]]):
+        c = ws2.cell(row=fila, column=3 + j, value=round(float(v), 2))
+        c.number_format, c.font = fmt_c, Font(bold=True, color=naranja)
+    ws2.column_dimensions["A"].width = 22
+    ws2.column_dimensions["B"].width = 34
+    for j in range(len(meses) + 2):
+        ws2.column_dimensions[ws2.cell(row=4, column=3 + j).column_letter].width = 17
+    ws2.freeze_panes = "C5"
+
+    for hoja in (ws, ws2):
+        hoja.page_setup.orientation = "landscape"
+        hoja.page_setup.fitToWidth, hoja.page_setup.fitToHeight = 1, 0
+        hoja.sheet_properties.pageSetUpPr.fitToPage = True
+    salida = io.BytesIO()
+    wb.save(salida)
+    salida.seek(0)
+    return send_file(salida, as_attachment=True, download_name=f"ventas_vendedor_detalle_{fecha_inicio}_a_{fecha_fin}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.route("/rep_vend_totales", methods=["GET"])
 @requiere_acceso("rep_vend_totales")
 def rep_vend_totales():
