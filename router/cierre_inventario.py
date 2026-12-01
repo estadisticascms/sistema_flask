@@ -9,12 +9,12 @@ import json
 import os
 import re
 import uuid
+import zipfile
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from flask import Blueprint, flash, redirect, render_template, request, send_file, session, url_for
 from openpyxl import Workbook
-from openpyxl.formatting.rule import FormatObject, IconSet, Rule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -221,6 +221,33 @@ def reporte():
                            mes_txt=mes_txt, nombre_grupo=NOMBRE_GRUPO)
 
 
+def con_triangulos(contenido, reglas):
+    """Agrega al .xlsx (una hoja) el formato condicional «3 triángulos» de Excel: ▲ verde si la celda es mayor que la del mes anterior,
+    ▬ amarilla si es igual, ▼ roja si es menor. Es un conjunto de íconos de Excel 2010 (extensión x14) que openpyxl no sabe escribir,
+    por eso se inserta en el XML. Una regla por celda porque la comparación es contra otra celda fija (Excel no admite referencia relativa)."""
+    if not reglas:
+        return contenido
+    xm = "http://schemas.microsoft.com/office/excel/2006/main"
+    partes = []
+    for n, (celda, previa) in enumerate(reglas, start=1):
+        partes.append(f'<x14:conditionalFormatting xmlns:xm="{xm}"><x14:cfRule type="iconSet" priority="{n}" id="{{{str(uuid.uuid4()).upper()}}}">'
+                      '<x14:iconSet iconSet="3Triangles"><x14:cfvo type="percent"><xm:f>0</xm:f></x14:cfvo>'
+                      f'<x14:cfvo type="num"><xm:f>{previa}</xm:f></x14:cfvo><x14:cfvo type="num" gte="0"><xm:f>{previa}</xm:f></x14:cfvo>'
+                      f'</x14:iconSet></x14:cfRule><xm:sqref>{celda}</xm:sqref></x14:conditionalFormatting>')
+    ext = ('<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">'
+           f'<x14:conditionalFormattings>{"".join(partes)}</x14:conditionalFormattings></ext></extLst>')
+    entrada, salida = zipfile.ZipFile(io.BytesIO(contenido)), io.BytesIO()
+    with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in entrada.infolist():
+            datos = entrada.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                xml = datos.decode("utf-8")
+                assert xml.count("</worksheet>") == 1 and "<extLst" not in xml
+                datos = xml.replace("</worksheet>", ext + "</worksheet>").encode("utf-8")
+            z.writestr(item, datos)
+    return salida.getvalue()
+
+
 @cierre_inventario_bp.route("/cierre_inventario/excel")
 @requiere_acceso("cierre_inventario")
 def excel():
@@ -259,21 +286,18 @@ def excel():
     ws.cell(row=2, column=1).alignment = Alignment(horizontal="center")
 
     if len(fechas) > 1:
-        ws.cell(row=3, column=1, value="Flechas en unidades y costo U$: verde = subió, roja = bajó, amarilla = igual que el mes anterior").font =             Font(size=9, italic=True, color="52514E")
+        ws.cell(row=3, column=1, value="Unidades y costo U$ contra el mes anterior: ▲ verde = subió, ▼ roja = bajó, ▬ amarilla = igual").font = Font(size=9, italic=True, color="52514E")
         ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=n_col)
         ws.cell(row=3, column=1).alignment = Alignment(horizontal="center")
 
+    triangulos = []   # (celda, celda del mes anterior)
+
     def flechas(fila):
-        """Ícono en unidades y costo U$ de cada mes contra la misma celda del mes anterior (no se puede usar referencia relativa:
-        una regla por celda con la celda anterior fija)."""
+        """Triángulo en unidades y costo U$ de cada mes contra la misma celda del mes anterior."""
         for j in range(1, len(fechas)):
             for k in (0, 2):
                 col = 3 + 3 * j + k
-                previa = f"${get_column_letter(col - 3)}${fila}"
-                regla = Rule(type="iconSet", iconSet=IconSet(iconSet="3Arrows", showValue=None, reverse=None, cfvo=[
-                    FormatObject(type="percent", val=0), FormatObject(type="num", val=previa, gte=True),
-                    FormatObject(type="num", val=previa, gte=False)]))
-                ws.conditional_formatting.add(f"{get_column_letter(col)}{fila}", regla)
+                triangulos.append((f"{get_column_letter(col)}{fila}", f"${get_column_letter(col - 3)}${fila}"))
 
     fila = 4
     totales_filas = []
@@ -345,7 +369,7 @@ def excel():
 
     salida = io.BytesIO()
     wb.save(salida)
-    salida.seek(0)
+    salida = io.BytesIO(con_triangulos(salida.getvalue(), triangulos))
     nombre = f"cierre_inventario_{fechas[0]:%Y-%m}_a_{fechas[-1]:%Y-%m}.xlsx" if len(fechas) > 1 else f"cierre_inventario_{fechas[-1]:%Y-%m}.xlsx"
     return send_file(salida, as_attachment=True, download_name=nombre,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
