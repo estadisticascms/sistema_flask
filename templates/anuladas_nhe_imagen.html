@@ -14,7 +14,8 @@
   #reporte .cab .f { font-size: .95rem; opacity: .9; }
   #reporte .cab .sello { margin-left: auto; background: #FE6412; color: #fff; font-weight: 800; font-size: 1.1rem; border-radius: 10px; padding: 6px 12px; }
   #reporte .cuerpo { padding: 14px 18px 10px; }
-  #reporte .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  #reporte .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  #reporte .kpi2.rojo .v { color: #b42318; } #reporte .kpi2.gris .v { color: #52514e; }
   #reporte .kpi2 { border-radius: 12px; padding: 10px 12px; background: #f6f5f1; }
   #reporte .kpi2.nhe { background: #fff1e8; }
   #reporte .kpi2 .e { font-size: .76rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #52514e; }
@@ -24,29 +25,33 @@
   #reporte .sube { color: #b42318; font-weight: 700; } #reporte .baja { color: #027266; font-weight: 700; }
   #reporte .tit { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #52514e; margin-top: 14px;
                   display: flex; justify-content: space-between; border-bottom: 2px solid #e3e1db; padding-bottom: 3px; }
-  #reporte .bodegas { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; }
+  #reporte .bodegas { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 12px; }
+  #reporte .bod small { font-weight: 400; color: #6b6a66; font-size: .74rem; }
   #reporte .bod { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; background: #f6f5f1; font-size: .85rem; font-weight: 600; }
   #reporte .bod b { color: #c2410c; font-weight: 800; }
-  #reporte table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: .9rem; table-layout: fixed; }
+  #reporte table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .86rem; table-layout: fixed; }
+  #reporte tr.grupo td { background: #e9f4f2; color: #027266; font-weight: 800; font-size: .9rem; padding: 6px 8px; border-bottom: 2px solid #027266; }
+  #reporte tr.grupo td span { font-weight: 600; color: #52514e; font-size: .78rem; }
+  #reporte td.prod { line-height: 1.15; min-width: 0; }
+  #reporte .n1 { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reporte .n2 { font-size: .7rem; color: #6b6a66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reporte .veces { font-size: 1.05rem; color: #c2410c; }
+  #reporte td.fe { font-size: .78rem; line-height: 1.2; }
+  #reporte .ing { font-size: .68rem; font-weight: 700; color: #027266; }
+  #reporte td.cero { color: #b42318; font-weight: 700; }
+  #reporte td.otras { font-size: .74rem; line-height: 1.3; }
+  #reporte td.otras b { color: #027266; }
+  #reporte .est { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: .72rem; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+  #reporte .est.sin { background: #fde8e8; color: #b42318; } #reporte .est.otra { background: #e6f2f0; color: #027266; } #reporte .est.ya { background: #f0eee9; color: #52514e; }
+  #reporte .sinid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 18px; font-size: .78rem; margin-top: 6px; }
+  #reporte .sinid > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid #f0eee9; padding: 3px 0; }
+  #reporte .sinid .b { color: #027266; font-weight: 600; } #reporte .sinid .r { color: #52514e; }
   #reporte th { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #6b6a66; padding: 4px 6px;
                 border-bottom: 2px solid #e3e1db; text-align: left; }
-  #reporte th.n, #reporte td.n { text-align: right; white-space: nowrap; }
+  #reporte th.n, #reporte td.n { text-align: right; white-space: nowrap; padding-right: 14px; }
   #reporte td { padding: 6px 6px; border-bottom: 1px solid #f0eee9; vertical-align: middle; }
-  #reporte td.sep, #reporte th.sep { border-left: 2px solid #e3e1db; padding-left: 10px; }
-  #reporte td.vend { font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
-  #reporte td.vend small { display: block; font-weight: 400; font-size: .72rem; color: #6b6a66; }
-  #reporte td.fac { font-size: 1.15rem; font-weight: 800; color: #c2410c; }
-  #reporte td.monto { font-size: .8rem; color: #52514e; }
   #reporte .pos { display: inline-flex; width: 24px; height: 24px; border-radius: 50%; align-items: center; justify-content: center;
                   font-weight: 800; font-size: .8rem; background: #eceae4; color: #52514e; flex-shrink: 0; }
-  #reporte .lista { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
-  #reporte .prod { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #f0eee9; }
-  #reporte .prod .d { flex-grow: 1; min-width: 0; line-height: 1.15; }
-  #reporte .prod .n1 { font-weight: 700; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #reporte .prod .n2 { font-size: .72rem; color: #6b6a66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #reporte .prod .x { text-align: right; white-space: nowrap; font-size: .76rem; color: #52514e; line-height: 1.2; }
-  #reporte .prod .x b { display: block; font-size: .95rem; color: #c2410c; }
-  #reporte .prod .otra { color: #027266; font-weight: 700; }
   #reporte .resumen-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin-top: 10px; padding: 8px 10px;
                             border-top: 2px solid #027266; font-weight: 800; font-size: .95rem; }
   #reporte .resumen-total small { font-weight: 600; color: #52514e; font-size: .78rem; }
@@ -94,61 +99,61 @@
         <div class="kpi2 nhe"><div class="e">Facturas anuladas NHE</div><div class="v">{{ "{:,}".format(r.facturas) }}</div>
           <div class="s">{{ c(d.monto) }}{% if anterior %} · mes anterior {{ anterior }}
             {% set dif = r.facturas - anterior %}{% if dif %}<span class="{{ 'sube' if dif > 0 else 'baja' }}">({{ '+' if dif > 0 }}{{ dif }})</span>{% endif %}{% endif %}</div></div>
-        <div class="kpi2"><div class="e">Producto identificado</div><div class="v">{{ r.identificadas }}</div>
-          <div class="s">de {{ r.facturas }} facturas, la razón dice qué producto faltó</div></div>
-        <div class="kpi2"><div class="e">Había en otra bodega</div><div class="v">{{ d.en_otra_bodega }}</div>
-          <div class="s">producto{{ 's' if d.en_otra_bodega != 1 }} sin existencia en la bodega pero sí en otra (se pudo trasladar)</div></div>
-        <div class="kpi2"><div class="e">Sin existencia hoy</div><div class="v">{{ d.sin_existencia }}</div>
-          <div class="s">producto{{ 's' if d.sin_existencia != 1 }} que siguen en 0 en todas las bodegas</div></div>
+        <div class="kpi2"><div class="e">Productos que faltaron</div><div class="v">{{ d.productos }}</div>
+          <div class="s">identificados en {{ r.identificadas }} de {{ r.facturas }} facturas</div></div>
+        <div class="kpi2 rojo"><div class="e">Siguen sin existencia</div><div class="v">{{ d.sin }}</div>
+          <div class="s">en 0 en todas las bodegas</div></div>
+        <div class="kpi2"><div class="e">Hay en otra bodega</div><div class="v">{{ d.otra }}</div>
+          <div class="s">se puede trasladar</div></div>
+        <div class="kpi2 gris"><div class="e">Ya hay en la bodega</div><div class="v">{{ d.ya_hay }}</div>
+          <div class="s">existencia hoy en la bodega donde faltó</div></div>
       </div>
 
-      <div class="tit"><span><i class="bi bi-building" aria-hidden="true"></i> Por bodega</span><span style="text-transform: none; font-weight: 400">facturas anuladas NHE</span></div>
-      <div class="bodegas">{% for b, k in d.bodegas %}<span class="bod">{{ b }} <b>{{ k }}</b></span>{% endfor %}</div>
+      <div class="bodegas">{% for b, k in d.bodegas %}<span class="bod">{{ b }} <b>{{ k }}</b> <small>factura{{ 's' if k != 1 }}</small></span>{% endfor %}</div>
 
-      <div class="tit"><span><i class="bi bi-person" aria-hidden="true"></i> Por vendedor</span><span style="text-transform: none; font-weight: 400">{{ d.vendedores|length }} vendedores</span></div>
-      {% set mitad = ((d.vendedores|length) + 1) // 2 %}
-      {% macro celdas(v, i, primera) %}
-        {% if v %}
-        <td class="{{ '' if primera else 'sep' }}"><span class="pos">{{ i }}</span></td>
-        <td class="vend">{{ v.vendedor }}<small>{% for b, k in v.bodegas %}{{ b }}{% if v.bodegas|length > 1 %} {{ k }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</small></td>
-        <td class="n fac">{{ v.facturas }}</td>
-        <td class="n monto">{{ c(v.monto) }}</td>
-        {% else %}<td class="{{ '' if primera else 'sep' }}"></td><td></td><td></td><td></td>{% endif %}
-      {% endmacro %}
-      <table>
-        <colgroup>{% for lado in (1, 2) %}<col style="width: 36px"><col><col style="width: 52px"><col style="width: 96px">{% endfor %}</colgroup>
-        <thead><tr>{% for lado in (1, 2) %}
-          <th class="{{ 'sep' if lado == 2 }}">#</th><th>Vendedor · bodega</th><th class="n">Fact.</th><th class="n">Monto</th>{% endfor %}</tr></thead>
+      {% if d.grupos %}
+      <table class="seg">
+        <colgroup><col style="width: 34px"><col><col style="width: 62px"><col style="width: 70px"><col style="width: 104px"><col style="width: 70px"><col style="width: 170px"><col style="width: 116px"></colgroup>
+        <thead><tr><th>#</th><th>Producto</th><th class="n">Veces</th><th>Anulada</th><th>Último ingreso</th><th class="n">Hoy en<br>bodega</th><th>Otras bodegas</th><th>Estado</th></tr></thead>
+        {% for g in d.grupos %}
         <tbody>
-          {% for i in range(mitad) %}
-          <tr>{{ celdas(d.vendedores[i], i + 1, True) }}{{ celdas(d.vendedores[i + mitad] if i + mitad < d.vendedores|length else none, i + mitad + 1, False) }}</tr>
+          <tr class="grupo"><td colspan="8"><i class="bi bi-building" aria-hidden="true"></i> {{ g.bodega }}
+            <span>· {{ g.productos|length }} producto{{ 's' if g.productos|length != 1 }}</span></td></tr>
+          {% for p in g.productos %}
+          <tr>
+            <td><span class="pos">{{ loop.index }}</span></td>
+            <td class="prod"><div class="n1">{{ p.parte or p.codigo }} · {{ p.producto or '' }}</div>
+              <div class="n2">{{ p.marca or 'sin marca' }} · {{ p.codigo }} · fact. {{ p.facturas[:4]|join(', ') }}{% if p.facturas|length > 4 %}…{% endif %}</div></td>
+            <td class="n"><b class="veces">{{ p.veces }}</b>{% if p.cantidad %}<div class="n2">{{ n(p.cantidad) }} unid.</div>{% endif %}</td>
+            <td class="fe">{{ p.ultima_anulada.strftime('%d/%m') if p.ultima_anulada else '' }}</td>
+            <td class="fe">{% if p.ultimo_ingreso %}{{ p.ultimo_ingreso.strftime('%d/%m/%Y') }}{% if p.texto_ingreso %}<div class="n2">{{ p.texto_ingreso|lower }}</div>{% endif %}
+              {% if p.ingreso_despues %}<div class="ing">ingresó después</div>{% endif %}{% else %}<span class="n2">sin ingresos</span>{% endif %}</td>
+            <td class="n {{ 'cero' if not p.existencia_bodega }}">{{ n(p.existencia_bodega) }}</td>
+            <td class="otras">{% for b, k in p.otras[:3] %}{{ b }} <b>{{ n(k) }}</b>{{ ' · ' if not loop.last }}{% endfor %}{% if p.otras|length > 3 %} · +{{ p.otras|length - 3 }}{% endif %}{% if not p.otras %}<span class="n2">—</span>{% endif %}</td>
+            <td>{% if p.estado == 'sin' %}<span class="est sin"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> Sin existencia</span>
+              {% elif p.estado == 'otra' %}<span class="est otra"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Trasladar</span>
+              {% else %}<span class="est ya"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Ya hay</span>{% endif %}</td>
+          </tr>
           {% endfor %}
         </tbody>
-      </table>
-
-      {% if d.productos %}
-      <div class="tit"><span><i class="bi bi-box-seam" aria-hidden="true"></i> Productos que más faltaron</span>
-        <span style="text-transform: none; font-weight: 400">{{ 'mencionados en la razón' if d.hay_señalados else 'de las facturas anuladas' }} · existencia actual</span></div>
-      <div class="lista">
-        {% for p in d.productos %}
-        <div class="prod">
-          <span class="pos">{{ loop.index }}</span>
-          <div class="d"><div class="n1">{{ p.parte or p.codigo }} · {{ p.producto or '' }}</div>
-            <div class="n2">{{ p.marca or 'sin marca' }} · {{ p.codigo }}</div></div>
-          <div class="x"><b>{{ p.veces }} {{ 'vez' if p.veces == 1 else 'veces' }}</b>
-            {% if p.otra_bodega %}<span class="otra">hay en otra bodega</span>{% elif p.existencia > 0 %}hoy {{ n(p.existencia) }} unid.{% else %}hoy 0{% endif %}</div>
-        </div>
         {% endfor %}
-      </div>
+      </table>
+      {% endif %}
+
+      {% if d.sin_identificar %}
+      <div class="tit"><span><i class="bi bi-question-circle" aria-hidden="true"></i> Facturas sin producto identificado</span>
+        <span style="text-transform: none; font-weight: 400">la razón no menciona el número de parte · revisar en el reporte NHE</span></div>
+      <div class="sinid">{% for f in d.sin_identificar[:16] %}<div><b>{{ f.factura }}</b> {% if f.bodega %}<span class="b">{{ f.bodega }}</span> {% endif %}<span class="r">{{ (f.razon or '')|truncate(60, True, '…') }}</span></div>{% endfor %}
+        {% if d.sin_identificar|length > 16 %}<div class="n2">y {{ d.sin_identificar|length - 16 }} más…</div>{% endif %}</div>
       {% endif %}
 
       <div class="resumen-total">
-        <span>Total NHE del mes <span style="color: #c2410c">{{ "{:,}".format(r.facturas) }} facturas</span> <small>{{ c(d.monto) }} · {{ r.productos }} productos distintos</small></span>
+        <span>Total NHE del mes <span style="color: #c2410c">{{ "{:,}".format(r.facturas) }} facturas</span> <small>{{ c(d.monto) }} · {{ d.productos }} productos identificados</small></span>
         <span><small>{{ r.sistema }} del reporte del sistema · {{ r.modulo }} de «Anular factura»</small></span>
       </div>
       {% endif %}
     </div>
-    <div class="pie"><span>Por fecha de anulación. NHE = la razón dice no hay existencia (NHE, PNEB, no se encontró…). Producto identificado = su número de parte aparece en la razón. Existencia al último inventario cargado.</span><span style="white-space: nowrap">Grupo Comersa · <span id="fechaImagen"></span></span></div>
+    <div class="pie"><span>Por fecha de anulación. NHE = la razón dice no hay existencia (NHE, PNEB, no se encontró…). Producto = el número de parte que aparece en la razón. Existencia de hoy (último inventario cargado). Trasladar = no hay en la bodega pero sí en otra.</span><span style="white-space: nowrap">Grupo Comersa · <span id="fechaImagen"></span></span></div>
   </div>
 </div>
 {% endblock %}

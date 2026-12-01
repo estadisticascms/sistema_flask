@@ -261,38 +261,50 @@ def meses_con_anuladas():
 
 
 def resumen_imagen(filas):
-    """Por factura (una vez cada una): vendedor, bodega y monto; productos señalados (o todos si ninguno se identificó)."""
+    """Seguimiento de los productos que no se encontraron: por bodega, cada producto mencionado en la razón con las veces que faltó,
+    el último ingreso y la existencia de hoy (en esa bodega y en otras). Aparte, las facturas en que no se identificó el producto."""
     facturas = {}
     for r in filas:
         clave = (r["factura"], r["fecha"])
-        f = facturas.setdefault(clave, {"vendedor": r["vendedor"] or "Sin vendedor", "bodega": None, "total": float(r["total"] or 0)})
+        f = facturas.setdefault(clave, {"factura": r["factura"], "razon": r["razon"], "bodega": None, "total": float(r["total"] or 0),
+                                        "identificada": False})
+        f["identificada"] |= bool(r["señalado"])
         if r.get("bodega") and (not f["bodega"] or r["señalado"]):
             f["bodega"] = (r["bodega"] or "").strip()
-    vendedores, bodegas = defaultdict(lambda: {"facturas": 0, "monto": 0.0, "bodegas": defaultdict(int)}), defaultdict(int)
+    bodegas = defaultdict(int)
     for f in facturas.values():
-        v = vendedores[f["vendedor"]]
-        v["facturas"] += 1
-        v["monto"] += f["total"]
-        v["bodegas"][f["bodega"] or "Sin bodega"] += 1
         bodegas[f["bodega"] or "Sin bodega"] += 1
-    lista_v = sorted(({"vendedor": k, **v, "bodegas": sorted(v["bodegas"].items(), key=lambda x: -x[1])} for k, v in vendedores.items()),
-                     key=lambda x: (-x["facturas"], -x["monto"]))
-    hay_señalados = any(r["señalado"] for r in filas)
     productos = {}
     for r in filas:
-        if not r["codigo"] or (hay_señalados and not r["señalado"]):
+        if not (r["codigo"] and r["señalado"]):
             continue
-        p = productos.setdefault(r["codigo"], {"codigo": r["codigo"], "parte": r.get("parte"), "producto": r.get("producto"), "marca": r.get("marca"),
-                                               "veces": 0, "cantidad": 0.0, "existencia": r["existencia_total"] or 0, "otra_bodega": False})
+        bodega = (r.get("bodega") or "").strip() or "Sin bodega"
+        p = productos.setdefault((bodega, r["codigo"]), {
+            "bodega": bodega, "codigo": r["codigo"], "parte": r.get("parte"), "producto": r.get("producto"), "marca": r.get("marca"),
+            "veces": 0, "cantidad": 0.0, "facturas": [], "ultima_anulada": None, "ultimo_ingreso": r["ultimo_ingreso"],
+            "texto_ingreso": r.get("texto_ingreso"), "existencia_bodega": r["existencia_bodega"] or 0, "otras": r["otras_bodegas"],
+            "existencia_total": r["existencia_total"] or 0})
         p["veces"] += 1
         p["cantidad"] += r.get("cantidad") or 0
-        p["otra_bodega"] |= r["en_otra_bodega"]
-    top = sorted(productos.values(), key=lambda x: (-x["veces"], -x["cantidad"]))[:10]
-    lineas = [r for r in filas if r["codigo"] and (r["señalado"] or not hay_señalados)]
-    return {"vendedores": lista_v, "bodegas": sorted(bodegas.items(), key=lambda x: -x[1]), "productos": top,
-            "monto": sum(f["total"] for f in facturas.values()), "hay_señalados": hay_señalados,
-            "en_otra_bodega": sum(1 for r in lineas if r["en_otra_bodega"]),
-            "sin_existencia": sum(1 for r in lineas if not r["existencia_total"])}
+        p["facturas"].append(r["factura"])
+        anulada = a_fecha(r["anulada"])
+        p["ultima_anulada"] = max(p["ultima_anulada"] or anulada, anulada) if anulada else p["ultima_anulada"]
+    for p in productos.values():
+        # estado para el seguimiento: ¿ya hay en la bodega?, ¿hay en otra?, ¿ingresó después de anular?
+        p["ingreso_despues"] = bool(p["ultimo_ingreso"] and p["ultima_anulada"] and p["ultimo_ingreso"] > p["ultima_anulada"])
+        p["estado"] = ("ya_hay" if p["existencia_bodega"] > 0 else "otra" if p["otras"] else "sin")
+    por_bodega = defaultdict(list)
+    for p in productos.values():
+        por_bodega[p["bodega"]].append(p)
+    orden = {"sin": 0, "otra": 1, "ya_hay": 2}
+    grupos = [{"bodega": b, "productos": sorted(lista, key=lambda x: (orden[x["estado"]], -x["veces"], -x["cantidad"]))}
+              for b, lista in sorted(por_bodega.items(), key=lambda x: (-sum(p["veces"] for p in x[1]), x[0]))]
+    sin_identificar = sorted((f for f in facturas.values() if not f["identificada"]), key=lambda f: (f["bodega"] or "", str(f["factura"])))
+    lista = list(productos.values())
+    return {"bodegas": sorted(bodegas.items(), key=lambda x: -x[1]), "grupos": grupos, "sin_identificar": sin_identificar,
+            "monto": sum(f["total"] for f in facturas.values()), "productos": len(lista),
+            "sin": sum(1 for p in lista if p["estado"] == "sin"), "otra": sum(1 for p in lista if p["estado"] == "otra"),
+            "ya_hay": sum(1 for p in lista if p["estado"] == "ya_hay")}
 
 
 @anuladas_nhe_bp.route("/anuladas_nhe/imagen")
