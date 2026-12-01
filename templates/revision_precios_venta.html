@@ -145,7 +145,7 @@
           <td class="fw-semibold">{{ x.factura|int }}<div class="meta">{{ x.tipo_factura or '' }}</div></td>
           <td style="max-width: 210px">{{ x.cliente }}<div class="meta">{{ x.vendedor }}</div>
             <div class="meta">{% if x.en_tabla %}Lista {{ x.nivel or '—' }} · desc. {{ x.desc_ficha|round(1) }}%{% else %}<span class="text-danger">no está en clientes</span>{% endif %}</div></td>
-          <td style="max-width: 250px">{{ x.descripcion }}<div class="meta">{{ x.parte }} · {{ x.codigo }} · {{ x.marca }}</div></td>
+          <td style="max-width: 250px">{{ x.descripcion }}<div class="meta"><strong class="text-body">{{ x.marca or 'sin marca' }}</strong> · {{ x.parte }} · {{ x.codigo }}</div></td>
           <td class="num">{{ num(x.cantidad) }}</td>
           <td class="num">{{ "{:,.2f}".format(x.precio_facturado) }}</td>
           <td class="num">{% if x.descuento %}{{ "{:,.2f}".format(x.descuento) }}<div class="meta">{{ x.desc_pct|round(1) }}%</div>{% else %}—{% endif %}</td>

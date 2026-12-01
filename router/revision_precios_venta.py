@@ -232,7 +232,7 @@ def descargar_excel():
                 f"Mínimo = precio de la lista del cliente − su descuento · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
     columnas = [("Fecha", 11), ("Contado/Crédito", 10), ("No. Factura", 10), ("Cliente", 30), ("Vendedor", 20), ("Número parte", 16),
-                ("Descripción", 32), ("Cantidad", 8), ("Precio facturado", 11), ("Descuento", 10), ("% desc.", 7), ("Sub-Total 2", 12),
+                ("Descripción", 32), ("Marca", 16), ("Cantidad", 8), ("Precio facturado", 11), ("Descuento", 10), ("% desc.", 7), ("Sub-Total 2", 12),
                 ("Precio unit. venta", 11), ("Prec1 C$", 10), ("% P1", 7), ("Prec2 C$", 10), ("% P2", 7), ("Prec3 C$", 10), ("% P3", 7),
                 ("Prec4 C$", 10), ("% P4", 7), ("Lista cliente", 8), ("Precio del cliente C$", 11), ("Desc. cliente %", 8),
                 ("Mínimo permitido", 11), ("% vs mínimo", 9), ("Dejado de cobrar C$", 12), ("Costo unit.", 10), ("Margen", 8),
@@ -241,14 +241,14 @@ def descargar_excel():
     for i, (nombre, ancho) in enumerate(columnas, start=1):
         c = ws.cell(row=ft, column=i, value=nombre)
         c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor=NARANJA if i in (13, 23, 25, 26, 27, 30, 31) else VERDE)
+        c.fill = PatternFill("solid", fgColor=NARANJA if i in (14, 24, 26, 27, 28, 31, 32) else VERDE)
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.row_dimensions[ft].height = 32
     rojo = PatternFill("solid", fgColor=ROJO_CLARO)
     for n, x in enumerate(filas, start=ft + 1):
         valores = [datetime.strptime(x["fecha"], "%Y-%m-%d").date() if x["fecha"] else None, x["tipo"], int(x["factura"]) if x["factura"] else None,
-                   x["cliente"], x["vendedor"], x["parte"], x["descripcion"], x["cantidad"], x["precio_facturado"], x["descuento"],
+                   x["cliente"], x["vendedor"], x["parte"], x["descripcion"], x["marca"], x["cantidad"], x["precio_facturado"], x["descuento"],
                    x["desc_pct"] / 100, x["neto"], round(x["unit"], 2)]
         for p in x["precios"]:
             valores += [round(p["cs"], 2) if p["cs"] else None, p["dif"] / 100 if p["dif"] is not None else None]
@@ -260,19 +260,19 @@ def descargar_excel():
         for col, v in enumerate(valores, start=1):
             ws.cell(row=n, column=col, value=v)
         ws.cell(row=n, column=1).number_format = "dd/mm/yyyy"
-        for col in (9, 10, 12, 13, 14, 16, 18, 20, 23, 25, 27, 28):
+        for col in (10, 11, 13, 14, 15, 17, 19, 21, 24, 26, 28, 29):
             ws.cell(row=n, column=col).number_format = "#,##0.00"
-        for col in (11, 15, 17, 19, 21, 26, 29):
+        for col in (12, 16, 18, 20, 22, 27, 30):
             ws.cell(row=n, column=col).number_format = "0%"
-        for k, col in enumerate((15, 17, 19, 21)):
+        for k, col in enumerate((16, 18, 20, 22)):
             d = x["precios"][k]["dif"]
             if d is not None and d < -f["tolerancia"]:
                 ws.cell(row=n, column=col).fill = rojo
         if x["comision"] == "no":
-            ws.cell(row=n, column=31).fill = rojo
-            ws.cell(row=n, column=31).font = Font(bold=True, color="B42318")
+            ws.cell(row=n, column=32).fill = rojo
+            ws.cell(row=n, column=32).font = Font(bold=True, color="B42318")
         if x["estado"] == "debajo" or x["bajo_costo"]:
-            for col in (26, 27, 30):
+            for col in (27, 28, 31):
                 ws.cell(row=n, column=col).fill = rojo
                 ws.cell(row=n, column=col).font = Font(bold=True, color="B42318")
     ws.freeze_panes = ws.cell(row=ft + 1, column=5)
