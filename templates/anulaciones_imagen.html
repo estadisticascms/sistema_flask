@@ -63,6 +63,7 @@
       <button type="button" id="btnWhatsapp" class="btn btn-success btn-sm" title="En partes que WhatsApp no reduce: se ven nítidas"><i class="bi bi-whatsapp" aria-hidden="true"></i> Imagen para WhatsApp</button>
       <button type="button" id="btnImagen" class="btn btn-outline-success btn-sm" title="Una sola imagen en alta resolución: enviarla en HD o como documento"><i class="bi bi-image" aria-hidden="true"></i> Imagen completa HD</button>
       <button type="button" id="btnCopiar" class="btn btn-outline-success btn-sm" hidden><i class="bi bi-clipboard" aria-hidden="true"></i> Copiar</button>
+      <a class="btn btn-outline-warning btn-sm" href="{{ url_for('anuladas_nhe.imagen', mes=mes.strftime('%Y-%m')) }}"><i class="bi bi-box-seam" aria-hidden="true"></i> Imagen solo NHE</a>
       <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('anulaciones_vendedor.reporte', desde=f.desde.isoformat(), hasta=f.hasta.isoformat()) }}"><i class="bi bi-layout-text-window" aria-hidden="true"></i> Reporte completo</a>
     </div>
     <span id="avisoImagen" class="small w-100 text-end"></span>

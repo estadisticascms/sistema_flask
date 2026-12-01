@@ -33,6 +33,7 @@
       <h4 class="mb-0" style="color: #027266"><i class="bi bi-box-seam" aria-hidden="true"></i> Anulaciones por NHE</h4>
       <div class="text-muted small">Facturas anuladas por «no hay existencia» (reporte de anuladas del sistema y módulo Anular factura), con sus productos.</div>
     </div>
+    <a class="btn btn-sm btn-success" href="{{ url_for('anuladas_nhe.imagen', mes=hasta.strftime('%Y-%m')) }}"><i class="bi bi-whatsapp" aria-hidden="true"></i> Imagen del mes</a>
     <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('anuladas_nhe.excel', desde=desde.isoformat(), hasta=hasta.isoformat()) }}"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Excel</a>
   </div>
   <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3">

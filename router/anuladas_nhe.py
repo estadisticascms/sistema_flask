@@ -21,6 +21,9 @@ en otra (se pudo trasladar).
 
 Excel: hoja con todo el detalle y hoja «Para imprimir» en blanco y negro, agrupada por fecha de anulación y bodega; en las facturas
 con el producto identificado solo va ese producto (marcado ►), en las demás van todas las líneas.
+
+Imagen del mes (/anuladas_nhe/imagen): tarjeta para WhatsApp con el mismo cálculo, un mes de anulaciones: por vendedor, por bodega
+y los productos que más faltaron.
 """
 import io
 import json
@@ -237,6 +240,80 @@ def leer_periodo(args):
             return defecto
     desde, hasta = fecha("desde", hoy.replace(day=1)), fecha("hasta", hoy)
     return (hasta, desde) if hasta < desde else (desde, hasta)
+
+
+MESES_LARGO = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def meses_con_anuladas():
+    """Meses (por fecha de anulación) con facturas anuladas en cualquiera de los dos orígenes."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""SELECT DISTINCT YEAR(d), MONTH(d) FROM (
+                              SELECT COALESCE(fecha_anulado, fecha) AS d FROM facturas_anuladas_sistema
+                              UNION ALL SELECT anulado FROM facturas_anuladas WHERE restaurado IS NULL) t
+                          WHERE d IS NOT NULL ORDER BY 1 DESC, 2 DESC""")
+        return [date(a, m, 1) for a, m in cursor.fetchall()]
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def resumen_imagen(filas):
+    """Por factura (una vez cada una): vendedor, bodega y monto; productos señalados (o todos si ninguno se identificó)."""
+    facturas = {}
+    for r in filas:
+        clave = (r["factura"], r["fecha"])
+        f = facturas.setdefault(clave, {"vendedor": r["vendedor"] or "Sin vendedor", "bodega": None, "total": float(r["total"] or 0)})
+        if r.get("bodega") and (not f["bodega"] or r["señalado"]):
+            f["bodega"] = (r["bodega"] or "").strip()
+    vendedores, bodegas = defaultdict(lambda: {"facturas": 0, "monto": 0.0, "bodegas": defaultdict(int)}), defaultdict(int)
+    for f in facturas.values():
+        v = vendedores[f["vendedor"]]
+        v["facturas"] += 1
+        v["monto"] += f["total"]
+        v["bodegas"][f["bodega"] or "Sin bodega"] += 1
+        bodegas[f["bodega"] or "Sin bodega"] += 1
+    lista_v = sorted(({"vendedor": k, **v, "bodegas": sorted(v["bodegas"].items(), key=lambda x: -x[1])} for k, v in vendedores.items()),
+                     key=lambda x: (-x["facturas"], -x["monto"]))
+    hay_señalados = any(r["señalado"] for r in filas)
+    productos = {}
+    for r in filas:
+        if not r["codigo"] or (hay_señalados and not r["señalado"]):
+            continue
+        p = productos.setdefault(r["codigo"], {"codigo": r["codigo"], "parte": r.get("parte"), "producto": r.get("producto"), "marca": r.get("marca"),
+                                               "veces": 0, "cantidad": 0.0, "existencia": r["existencia_total"] or 0, "otra_bodega": False})
+        p["veces"] += 1
+        p["cantidad"] += r.get("cantidad") or 0
+        p["otra_bodega"] |= r["en_otra_bodega"]
+    top = sorted(productos.values(), key=lambda x: (-x["veces"], -x["cantidad"]))[:10]
+    lineas = [r for r in filas if r["codigo"] and (r["señalado"] or not hay_señalados)]
+    return {"vendedores": lista_v, "bodegas": sorted(bodegas.items(), key=lambda x: -x[1]), "productos": top,
+            "monto": sum(f["total"] for f in facturas.values()), "hay_señalados": hay_señalados,
+            "en_otra_bodega": sum(1 for r in lineas if r["en_otra_bodega"]),
+            "sin_existencia": sum(1 for r in lineas if not r["existencia_total"])}
+
+
+@anuladas_nhe_bp.route("/anuladas_nhe/imagen")
+@requiere_acceso("anuladas_nhe")
+def imagen():
+    meses = meses_con_anuladas()
+    try:
+        mes = datetime.strptime(request.args.get("mes") or "", "%Y-%m").date()
+    except ValueError:
+        mes = meses[0] if meses else date.today().replace(day=1)
+    fin_mes = (mes.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    filas, r, _ = calcular(mes, fin_mes)
+    hasta = max((a_fecha(x["anulada"]) for x in filas), default=None)
+    ant_fin = mes - timedelta(days=1)
+    anterior = calcular(ant_fin.replace(day=1), ant_fin)[1]["facturas"]
+    if mes not in meses:
+        meses = sorted(meses + [mes], reverse=True)
+    i = meses.index(mes)
+    return render_template("anuladas_nhe_imagen.html", mes=mes, fin_mes=fin_mes, hasta=hasta, r=r, d=resumen_imagen(filas), anterior=anterior,
+                           meses=meses, mes_anterior=meses[i + 1] if i + 1 < len(meses) else None,
+                           mes_siguiente=meses[i - 1] if i > 0 else None, meses_largo=MESES_LARGO)
 
 
 @anuladas_nhe_bp.route("/anuladas_nhe")
