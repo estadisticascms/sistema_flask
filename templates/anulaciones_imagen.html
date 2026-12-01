@@ -1,0 +1,173 @@
+{% extends "layout.html" %}
+{% block title %}Anuladas del mes · imagen{% endblock %}
+{% macro c(v) %}C$ {{ "{:,.0f}".format(v or 0) }}{% endmacro %}
+{% macro nombre_mes(m) %}{{ meses_largo[m.month - 1] }} {{ m.year }}{% endmacro %}
+{% block content %}
+<style>
+  /* Tarjeta para compartir: ancha y baja (vendedores en dos columnas), igual que Ventas del día */
+  #reporte { width: 980px; max-width: 100%; margin: 0 auto; background: #fff; border-radius: 14px; overflow: hidden;
+             box-shadow: 0 2px 12px rgba(0,0,0,.08); font-family: 'Segoe UI', Arial, sans-serif; color: #1f1f1d; }
+  #reporte .cab { background: #027266; color: #fff; padding: 14px 18px 12px; display: flex; align-items: center; gap: 12px; border-bottom: 5px solid #FE6412; }
+  #reporte .cab img { height: 38px; background: #1f1f1d; border-radius: 8px; padding: 4px 8px; }
+  #reporte .cab .t { font-size: 1.3rem; font-weight: 800; line-height: 1.1; }
+  #reporte .cab .f { font-size: .95rem; opacity: .9; }
+  #reporte .cuerpo { padding: 14px 18px 10px; }
+  #reporte .kpis { display: grid; grid-template-columns: 1fr 1fr 1fr 1.3fr; gap: 10px; }
+  #reporte .kpi2 { border-radius: 12px; padding: 10px 12px; background: #f6f5f1; }
+  #reporte .kpi2.total { background: #e9f4f2; }
+  #reporte .kpi2.nhe { background: #fff1e8; }
+  #reporte .kpi2 .e { font-size: .76rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #52514e; }
+  #reporte .kpi2 .v { font-size: 1.7rem; font-weight: 800; line-height: 1.15; color: #027266; white-space: nowrap; }
+  #reporte .kpi2.nhe .v { color: #c2410c; }
+  #reporte .kpi2 .v.nom { font-size: 1.05rem; white-space: normal; line-height: 1.2; color: #1f1f1d; padding: 3px 0 2px; }
+  #reporte .kpi2 .s { font-size: .82rem; color: #52514e; }
+  #reporte .sube { color: #b42318; font-weight: 700; } #reporte .baja { color: #027266; font-weight: 700; }
+  #reporte .mezcla { display: flex; height: 14px; border-radius: 7px; overflow: hidden; gap: 2px; margin: 14px 0 8px; }
+  #reporte .ley { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82rem; color: #3d3c39; }
+  #reporte .ley i, #reporte .chips i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  #reporte .ley b { font-weight: 800; }
+  #reporte table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: .9rem; table-layout: fixed; }
+  #reporte th { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #6b6a66; padding: 4px 6px;
+                border-bottom: 2px solid #e3e1db; text-align: left; }
+  #reporte th.n, #reporte td.n { text-align: right; }
+  #reporte td { padding: 6px 6px; border-bottom: 1px solid #f0eee9; vertical-align: middle; }
+  #reporte td.sep, #reporte th.sep { border-left: 2px solid #e3e1db; padding-left: 10px; }
+  #reporte td.vend { font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+  #reporte td.fac { font-size: 1.15rem; font-weight: 800; color: #027266; }
+  #reporte .pos { display: inline-flex; width: 24px; height: 24px; border-radius: 50%; align-items: center; justify-content: center;
+                  font-weight: 800; font-size: .8rem; background: #eceae4; color: #52514e; }
+  #reporte .barra { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 1px; margin-bottom: 3px; }
+  #reporte .chips { font-size: .74rem; color: #3d3c39; line-height: 1.35; }
+  #reporte .chips span { white-space: nowrap; margin-right: 8px; }
+  #reporte .chips b { font-weight: 800; }
+  #reporte .resumen-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin-top: 6px; padding: 8px 10px;
+                            border-top: 2px solid #027266; font-weight: 800; font-size: .95rem; }
+  #reporte .resumen-total small { font-weight: 600; color: #52514e; font-size: .78rem; }
+  #reporte .pie { font-size: .72rem; color: #8a8984; padding: 6px 18px 12px; display: flex; justify-content: space-between; gap: 8px; }
+  .controles { max-width: 980px; margin: 0 auto 10px; }
+  .controles .btn:focus-visible, .controles a:focus-visible, .controles select:focus-visible { outline: 3px solid #FE6412; outline-offset: 2px; box-shadow: none; }
+</style>
+
+<div class="dash container-fluid px-2 mt-2">
+  {# ---------- Controles (no salen en la imagen) ---------- #}
+  <form method="get" class="controles d-flex flex-wrap align-items-end gap-2">
+    <div><label class="form-label small mb-0" for="mes">Mes</label>
+      <div class="input-group input-group-sm">
+        <a class="btn btn-outline-secondary {{ 'disabled' if not mes_anterior }}" href="{{ url_for('anulaciones_vendedor.imagen', mes=mes_anterior.strftime('%Y-%m')) if mes_anterior else '#' }}" aria-label="Mes anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+        <select id="mes" name="mes" class="form-select" onchange="this.form.submit()">
+          {% for m in meses %}<option value="{{ m.strftime('%Y-%m') }}" {% if m == mes %}selected{% endif %}>{{ nombre_mes(m)|capitalize }}</option>{% endfor %}
+        </select>
+        <a class="btn btn-outline-secondary {{ 'disabled' if not mes_siguiente }}" href="{{ url_for('anulaciones_vendedor.imagen', mes=mes_siguiente.strftime('%Y-%m')) if mes_siguiente else '#' }}" aria-label="Mes siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+      </div></div>
+    <div class="ms-auto d-flex flex-wrap gap-2">
+      <button type="button" id="btnWhatsapp" class="btn btn-success btn-sm" title="En partes que WhatsApp no reduce: se ven nítidas"><i class="bi bi-whatsapp" aria-hidden="true"></i> Imagen para WhatsApp</button>
+      <button type="button" id="btnImagen" class="btn btn-outline-success btn-sm" title="Una sola imagen en alta resolución: enviarla en HD o como documento"><i class="bi bi-image" aria-hidden="true"></i> Imagen completa HD</button>
+      <button type="button" id="btnCopiar" class="btn btn-outline-success btn-sm" hidden><i class="bi bi-clipboard" aria-hidden="true"></i> Copiar</button>
+      <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('anulaciones_vendedor.reporte', desde=f.desde.isoformat(), hasta=f.hasta.isoformat()) }}"><i class="bi bi-layout-text-window" aria-hidden="true"></i> Reporte completo</a>
+    </div>
+    <span id="avisoImagen" class="small w-100 text-end"></span>
+  </form>
+
+  {# ---------- Tarjeta para compartir ---------- #}
+  <div id="reporte">
+    <div class="cab">
+      <img src="{{ url_for('static', filename='logo.png') }}" alt="Comersa">
+      <div>
+        <div class="t">Facturas anuladas por vendedor</div>
+        <div class="f">{{ nombre_mes(mes)|capitalize }}{% if not completo %} · del 1 al {{ f.hasta.day }}{% endif %}</div>
+      </div>
+    </div>
+
+    <div class="cuerpo">
+      {% if not d.total %}
+        <div class="alert alert-info mb-0">No hay facturas anuladas cargadas en {{ nombre_mes(mes) }}.</div>
+      {% else %}
+      {% set p1 = d.personas[0] %}
+      <div class="kpis">
+        <div class="kpi2 total"><div class="e">Facturas anuladas</div><div class="v">{{ "{:,}".format(d.total) }}</div>
+          <div class="s">{{ c(d.monto) }}{% if anterior %} · mes anterior {{ anterior }}
+            {% set dif = d.total - anterior %}{% if dif %}<span class="{{ 'sube' if dif > 0 else 'baja' }}">({{ '+' if dif > 0 }}{{ dif }})</span>{% endif %}{% endif %}</div></div>
+        <div class="kpi2 nhe"><div class="e">No hay existencia (NHE)</div><div class="v">{{ d.nhe }}</div>
+          <div class="s">{{ "{:.0f}".format(d.nhe / d.total * 100) }}% de las anuladas</div></div>
+        <div class="kpi2"><div class="e">Mal facturado (PMF)</div><div class="v">{{ d.pmf }}</div>
+          <div class="s">{{ "{:.0f}".format(d.pmf / d.total * 100) }}% de las anuladas</div></div>
+        <div class="kpi2"><div class="e">Vendedor con más anuladas</div><div class="v nom">{{ p1.persona }}</div>
+          <div class="s">{{ p1.facturas }} facturas · más por {{ corto[p1.principal] }}</div></div>
+      </div>
+
+      <div class="mezcla" role="img" aria-label="Proporción de facturas anuladas por motivo">
+        {% for m in d.lista_motivos %}<span style="width: {{ m.pct }}%; background: {{ m.color }}"></span>{% endfor %}</div>
+      <div class="ley">{% for m in d.lista_motivos %}<span><i style="background: {{ m.color }}"></i>{{ m.nombre }} <b>{{ m.facturas }}</b> <span style="color: #8a8984">({{ "{:.0f}".format(m.pct) }}%)</span></span>{% endfor %}</div>
+
+      {% set mitad = ((d.personas|length) + 1) // 2 %}
+      {% macro celdas(p, i, primera) %}
+        {% if p %}
+        <td class="{{ '' if primera else 'sep' }}"><span class="pos">{{ i }}</span></td>
+        <td class="vend">{{ p.persona }}</td>
+        <td class="n fac">{{ p.facturas }}</td>
+        <td><div class="barra" role="img" aria-label="Motivos de {{ p.persona }}">
+            {% for m in d.motivos %}{% if p.motivos.get(m) %}<span style="width: {{ p.motivos[m] / p.facturas * 100 }}%; background: {{ color_motivo[m] }}"></span>{% endif %}{% endfor %}</div>
+          <div class="chips">{% for m in d.motivos %}{% if p.motivos.get(m) %}<span><i style="background: {{ color_motivo[m] }}"></i>{{ corto[m] }} <b>{{ p.motivos[m] }}</b></span>{% endif %}{% endfor %}</div></td>
+        {% else %}<td class="{{ '' if primera else 'sep' }}"></td><td></td><td></td><td></td>{% endif %}
+      {% endmacro %}
+      <table>
+        <colgroup>{% for lado in (1, 2) %}<col style="width: 36px"><col style="width: 17%"><col style="width: 48px"><col>{% endfor %}</colgroup>
+        <thead><tr>{% for lado in (1, 2) %}
+          <th class="{{ 'sep' if lado == 2 }}">#</th><th>Vendedor</th><th class="n">Fact.</th><th>Motivos</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for i in range(mitad) %}
+          <tr>{{ celdas(d.personas[i], i + 1, True) }}{{ celdas(d.personas[i + mitad] if i + mitad < d.personas|length else none, i + mitad + 1, False) }}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="resumen-total">
+        <span>Total del mes <span style="color: #027266">{{ "{:,}".format(d.total) }} facturas</span> <small>{{ c(d.monto) }} · {{ d.personas|length }} vendedores</small></span>
+        <span><small>Promedio {{ "{:.1f}".format(d.promedio_dia) }} por día</small></span>
+      </div>
+      {% endif %}
+    </div>
+    <div class="pie"><span>Fuente: reporte «Facturas anuladas» del sistema. Vendedor = asignado, o quien facturó si viene en blanco. El motivo se deduce de la razón escrita al anular.</span><span style="white-space: nowrap">Grupo Comersa · <span id="fechaImagen"></span></span></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="{{ url_for('static', filename='imagen_reporte.js') }}"></script>
+<script>
+(function () {
+  const nombre = 'anuladas_{{ mes.strftime("%Y-%m") }}.png';
+  const titulo = ['#reporte .cab .t', '#reporte .cab .f'].map(q => document.querySelector(q)?.textContent.trim()).filter(Boolean).join(' · ') || 'Reporte';
+  const tarjeta = document.getElementById('reporte');
+  const aviso = document.getElementById('avisoImagen');
+  const avisar = (t, ok = true) => { aviso.className = 'small w-100 text-end ' + (ok ? 'text-success' : 'text-danger'); aviso.textContent = t; };
+  function sellar() {
+    document.getElementById('fechaImagen').textContent = new Date().toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' });
+  }
+  async function conEspera(btn, accion) {
+    const html = btn.innerHTML; btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Generando…'; aviso.textContent = '';
+    try { sellar(); await accion(); }
+    catch (e) { console.error(e); avisar('No se pudo generar la imagen', false); }
+    finally { btn.disabled = false; btn.innerHTML = html; }
+  }
+  document.getElementById('btnWhatsapp').addEventListener('click', (e) => conEspera(e.currentTarget, async () => {
+    const partes = await ImagenReporte.partes(tarjeta, { titulo, ancho: 980 });
+    const r = await ImagenReporte.guardar(partes, nombre);
+    if (r === 'descargado') avisar(partes.length > 1 ? `✓ ${partes.length} imágenes descargadas: envíelas juntas en el mismo mensaje` : '✓ Imagen descargada');
+  }));
+  document.getElementById('btnImagen').addEventListener('click', (e) => conEspera(e.currentTarget, async () => {
+    const r = await ImagenReporte.guardar([await ImagenReporte.una(tarjeta, { ancho: 980, escala: 2 })], nombre);
+    if (r === 'descargado') avisar('✓ Descargada. En WhatsApp actívele «HD» al enviarla, o mándela como documento');
+  }));
+  const btnCopiar = document.getElementById('btnCopiar');
+  if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
+    btnCopiar.hidden = false;
+    btnCopiar.addEventListener('click', (e) => conEspera(e.currentTarget, async () => {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': ImagenReporte.una(tarjeta, { ancho: 980, escala: 2 }) })]);
+      avisar('✓ Imagen copiada: péguela en WhatsApp con Ctrl+V y active «HD» antes de enviar');
+    }));
+  }
+})();
+</script>
+{% endblock %}

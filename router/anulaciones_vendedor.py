@@ -6,7 +6,8 @@
 - Vendedor: el vendedor asignado; si viene en blanco, el facturador.
 - Motivo: se clasifica la razón escrita al anular (NHE = no hay existencia, PMF = producto mal facturado, refacturación, …).
   La razón original siempre se guarda y se muestra.
-- Reporte (/anulaciones_vendedor): por día o por mes, cuántas facturas anula cada vendedor y por qué motivo; Excel."""
+- Reporte (/anulaciones_vendedor): por día o por mes, cuántas facturas anula cada vendedor y por qué motivo; Excel.
+- Imagen del mes (/anulaciones_vendedor/imagen): tarjeta para WhatsApp con el mismo cálculo, un mes completo."""
 import csv
 import io
 import json
@@ -460,6 +461,50 @@ def reporte():
     d = calcular(f)
     return render_template("anulaciones_vendedor.html", f=f, d=d, nombre_motivo=NOMBRE_MOTIVO, color_motivo=COLOR_MOTIVO,
                            orden_motivos=ORDEN_MOTIVOS, periodos=periodos(f["ultima"]), ultima=ultima_carga())
+
+
+# Nombres cortos para la tarjeta de WhatsApp
+CORTO_MOTIVO = {"NHE": "NHE", "PMF": "PMF", "MAL_ESTADO": "Mal estado", "DUPLICADA": "Duplicada", "REFACTURACION": "Refacturación",
+                "IMPRESION": "Impresión", "CLIENTE": "Cliente", "PRODUCTO": "No era el producto", "DATOS": "Precio / datos",
+                "ERROR_FACTURA": "Error al facturar", "OTRO": "Otro", "SIN_RAZON": "Sin razón"}
+MESES_LARGO = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def meses_con_datos():
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT DISTINCT YEAR(fecha), MONTH(fecha) FROM facturas_anuladas_sistema ORDER BY 1 DESC, 2 DESC")
+        return [date(a, m, 1) for a, m in cursor.fetchall() if a]
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@anulaciones_vendedor_bp.route("/anulaciones_vendedor/imagen")
+@requiere_acceso("anulaciones_vendedor")
+def imagen():
+    """Tarjeta del mes para compartir por WhatsApp: por vendedor, cuántas facturas y por qué motivo (mismo cálculo del reporte)."""
+    ultima = (ultima_carga() or {}).get("hasta") or date.today()
+    try:
+        mes = datetime.strptime(request.args.get("mes") or "", "%Y-%m").date()
+    except ValueError:
+        mes = ultima.replace(day=1)
+    fin_mes = (mes.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    hasta = min(fin_mes, ultima) if mes <= ultima else fin_mes
+    f = {"desde": mes, "hasta": hasta, "ultima": ultima, "ver": "dia", "motivo": "", "por": "vendedor", "vendedor": "", "tipo": ""}
+    d = calcular(f)
+    # mes anterior (solo el total, para comparar)
+    ant_fin = mes - timedelta(days=1)
+    anterior = calcular(dict(f, desde=ant_fin.replace(day=1), hasta=ant_fin))["total"]
+    meses = meses_con_datos()
+    if mes not in meses:
+        meses = sorted(meses + [mes], reverse=True)
+    i = meses.index(mes)
+    return render_template("anulaciones_imagen.html", f=f, d=d, mes=mes, completo=hasta == fin_mes, anterior=anterior,
+                           meses=meses, mes_anterior=meses[i + 1] if i + 1 < len(meses) else None,
+                           mes_siguiente=meses[i - 1] if i > 0 else None, meses_largo=MESES_LARGO,
+                           nombre_motivo=NOMBRE_MOTIVO, color_motivo=COLOR_MOTIVO, corto=CORTO_MOTIVO)
 
 
 @anulaciones_vendedor_bp.route("/anulaciones_vendedor/excel")

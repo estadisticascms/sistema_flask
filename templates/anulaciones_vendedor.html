@@ -42,6 +42,7 @@
         {% if f.motivo or f.vendedor %}<a class="ms-1" href="{{ url_for('anulaciones_vendedor.reporte', **base) }}">quitar filtro</a>{% endif %}</div>
     </div>
     <div class="d-flex gap-2">
+      <a class="btn btn-success btn-sm" href="{{ url_for('anulaciones_vendedor.imagen', mes=f.hasta.strftime('%Y-%m')) }}"><i class="bi bi-whatsapp" aria-hidden="true"></i> Imagen del mes</a>
       <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('anulaciones_vendedor.cargar') }}"><i class="bi bi-upload" aria-hidden="true"></i> Cargar anuladas</a>
       <a class="btn btn-verde btn-sm" href="{{ url_for('anulaciones_vendedor.excel', **params) }}"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>
     </div>
