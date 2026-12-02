@@ -1,5 +1,6 @@
 """Existencias y costo por bodega: una o varias bodegas a la vez, con total al costo y orden por montos.
-El costo es el Monto Final de cada bodega (el mismo valor de inventario del dashboard), en córdobas."""
+El costo es el Monto Final de cada bodega (el mismo valor de inventario del dashboard), en córdobas.
+Cada producto lleva además su última compra y última venta (transacciones de inventario) y los precios 1 a 4 del catálogo en C$."""
 import io
 from datetime import datetime
 
@@ -12,6 +13,8 @@ from openpyxl.worksheet.pagebreak import Break
 
 from utils.db import get_connection
 from router.accesos import requiere_acceso
+from router.productos_sin_movimiento import TC_DEFECTO
+from router.sugerido_compras import a_fecha, en_lotes
 
 existencias_bodegas_bp = Blueprint("existencias_bodegas", __name__)
 
@@ -38,7 +41,16 @@ def leer_filtros(fuente):
         "orden": fuente.get("orden") if fuente.get("orden") in ORDENES else "costo_total_desc",
         # por defecto solo unidades reales; la casilla desmarcada manda "0"
         "solo_con_existencia": fuente.get("solo_con_existencia", "1") == "1",
+        "tc": tipo_cambio(fuente.get("tc")),
     }
+
+
+def tipo_cambio(valor):
+    try:
+        tc = float(valor or TC_DEFECTO)
+    except ValueError:
+        return TC_DEFECTO
+    return tc if 1 <= tc <= 1000 else TC_DEFECTO
 
 
 def params_url(f):
@@ -46,6 +58,8 @@ def params_url(f):
     p += [("marca", m) for m in f["marcas"]]
     p += [("proveedor", m) for m in f["proveedores"]]
     p += [(k, f[k]) for k in ("q", "orden") if f[k]]
+    if f["tc"] != TC_DEFECTO:
+        p.append(("tc", f["tc"]))
     return p + [("solo_con_existencia", "1" if f["solo_con_existencia"] else "0")]
 
 
@@ -115,6 +129,52 @@ def clasificacion():
     finally:
         cursor.close()
         conn.close()
+
+
+def compras_ventas_precios(codigos, tc):
+    """{código: {ultima_compra, origen_compra, ultima_venta, precios}}.
+    Última compra = último ingreso por orden de compra; si nunca se compró, el último ajuste de entrada (en 2021 = inventario inicial).
+    Última venta = última salida en transacciones de inventario (mismo criterio que Productos sin movimiento).
+    Precios = Precio 1 a 4 del catálogo, en C$ (los de U$ × tipo de cambio)."""
+    if not codigos:
+        return {}
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        compras = dict(en_lotes(cursor, "SELECT codigo_producto, MAX(fecha) FROM transacciones_inventario WHERE codigo_producto IN ({IN}) "
+                                        "AND tipo_transaccion = 'ENTRADA' AND tipo_documento_origen = 'ORDEN COMPRA' GROUP BY codigo_producto", codigos))
+        sin_compra = [c for c in codigos if not compras.get(c)]
+        ajustes = dict(en_lotes(cursor, "SELECT codigo_producto, MAX(fecha) FROM transacciones_inventario WHERE codigo_producto IN ({IN}) "
+                                        "AND tipo_transaccion = 'AJUSTE ENTRADA' GROUP BY codigo_producto", sin_compra)) if sin_compra else {}
+        ventas = dict(en_lotes(cursor, "SELECT codigo_producto, MAX(fecha) FROM transacciones_inventario WHERE codigo_producto IN ({IN}) "
+                                       "AND tipo_transaccion = 'SALIDA' GROUP BY codigo_producto", codigos))
+        precios = {r[0]: r for r in en_lotes(cursor, "SELECT `Codigo Producto`, Moneda, `Precio 1`, `Precio 2`, `Precio 3`, `Precio 4` "
+                                                     "FROM catalogo_productos WHERE `Codigo Producto` IN ({IN})", codigos)}
+    finally:
+        cursor.close()
+        conn.close()
+    datos = {}
+    for c in codigos:
+        compra, origen = compras.get(c), "compra"
+        if not compra and ajustes.get(c):
+            compra = ajustes[c]
+            origen = "inicial" if a_fecha(compra).year <= 2021 else "ajuste"
+        p = precios.get(c)
+        factor = tc if p and (p[1] or "U$") != "C$" else 1.0
+        datos[c] = {"ultima_compra": a_fecha(compra) if compra else None, "origen_compra": origen if compra else None,
+                    "ultima_venta": a_fecha(ventas[c]) if ventas.get(c) else None,
+                    "precios": [float(v or 0) * factor or None for v in p[2:6]] if p else [None] * 4}
+    return datos
+
+
+def agregar_compras_ventas_precios(filas, tc):
+    extra = compras_ventas_precios([x["codigo"] for x in filas], tc)
+    for x in filas:
+        x.update(extra.get(x["codigo"]) or {"ultima_compra": None, "origen_compra": None, "ultima_venta": None, "precios": [None] * 4})
+    return filas
+
+
+ORIGEN_COMPRA = {"compra": "", "inicial": "inventario inicial", "ajuste": "ajuste de entrada (sin compras)"}
 
 
 def calcular(f):
@@ -189,9 +249,9 @@ def texto_detalle(x):
 def reporte():
     f = leer_filtros(request.args)
     filas, por_bodega, t = calcular(f)
-    return render_template("existencias_bodegas.html", f=f, filas=filas[:MAX_FILAS_PANTALLA], t=t, por_bodega=por_bodega,
+    return render_template("existencias_bodegas.html", f=f, filas=agregar_compras_ventas_precios(filas[:MAX_FILAS_PANTALLA], f["tc"]), t=t, por_bodega=por_bodega,
                            bodegas=lista_bodegas(), marcas=lista_marcas(), proveedores=lista_proveedores(), ordenes=ORDENES, params=params_url(f),
-                           filtros_txt=descripcion_filtros(f), texto_detalle=texto_detalle)
+                           filtros_txt=descripcion_filtros(f), texto_detalle=texto_detalle, origen_compra=ORIGEN_COMPRA)
 
 
 def encabezados(ws, fila, columnas):
@@ -216,17 +276,20 @@ def celda_texto(ws, fila, columna, valor):
 def excel():
     f = leer_filtros(request.args)
     filas, por_bodega, t = calcular(f)
+    agregar_compras_ventas_precios(filas, f["tc"])
     wb = Workbook()
     ws = wb.active
     ws.title = "Existencias"
     ws["A1"] = "Grupo Comersa · Existencias y costo por bodega"
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
-    ws["A2"] = f"{descripcion_filtros(f)} · Orden: {ORDENES[f['orden']][0]} · Generado {datetime.now():%d/%m/%Y %H:%M}"
+    ws["A2"] = (f"{descripcion_filtros(f)} · Orden: {ORDENES[f['orden']][0]} · Precios del catálogo en C$ (U$ × TC {f['tc']:g}) · "
+                f"Última compra = último ingreso por orden de compra · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
     ft = 4
     encabezados(ws, ft, [("Código", 12), ("Nº parte", 20), ("Descripción", 42), ("Equivalencias", 34), ("Marca", 16), ("Segmento", 16),
                          ("Familia", 22), ("Subfamilia", 24), ("Unidad", 8), ("Bodegas", 44), ("Existencia", 11), ("Costo unitario C$", 14),
-                         ("Costo total C$", 16)])
+                         ("Costo total C$", 16), ("Última compra", 12), ("Origen", 14), ("Última venta", 12),
+                         ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12)])
     clase, equivalencias = clasificacion()
     for n, x in enumerate(filas, start=ft + 1):
         codigo = str(x["codigo"]).strip()
@@ -238,6 +301,11 @@ def excel():
         ws.cell(row=n, column=11, value=x["existencia"]).number_format = "#,##0.##"
         ws.cell(row=n, column=12, value=x["costo_unit"]).number_format = "#,##0.00"
         ws.cell(row=n, column=13, value=x["costo_total"]).number_format = "#,##0.00"
+        ws.cell(row=n, column=14, value=x["ultima_compra"]).number_format = "dd/mm/yyyy"
+        celda_texto(ws, n, 15, ORIGEN_COMPRA.get(x["origen_compra"]) if x["ultima_compra"] else "sin ingresos")
+        ws.cell(row=n, column=16, value=x["ultima_venta"]).number_format = "dd/mm/yyyy"
+        for k, precio in enumerate(x["precios"]):
+            ws.cell(row=n, column=17 + k, value=round(precio, 2) if precio else None).number_format = "#,##0.00"
     if filas:
         tot = ft + len(filas) + 1
         ws.cell(row=tot, column=1, value=f"Total · {len(filas):,} productos").font = Font(bold=True)
@@ -247,7 +315,7 @@ def excel():
             c.font = Font(bold=True)
             c.number_format = formato
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
-    ws.auto_filter.ref = f"A{ft}:M{ft + max(len(filas), 1)}"
+    ws.auto_filter.ref = f"A{ft}:T{ft + max(len(filas), 1)}"
 
     hoja = wb.create_sheet("Por bodega")
     encabezados(hoja, 1, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11)])

@@ -18,6 +18,10 @@
   .lista-marcas .opciones { max-height: 300px; overflow-y: auto; }
   .lista-marcas .n { font-size: .7rem; color: var(--ink-3); }
   .tabla-eb { width: 100%; font-size: .8rem; border-collapse: separate; border-spacing: 0; min-width: 720px; }
+  .tabla-eb .fecha { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tabla-eb .fecha .meta, .tabla-eb .precios .meta { font-size: .68rem; color: var(--ink-3); }
+  .tabla-eb .precios { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .74rem; line-height: 1.3; }
+  .tabla-eb .precios b { display: inline-block; width: 1.6em; color: var(--ink-3); font-weight: 600; }
   .tabla-eb thead th { position: sticky; top: 0; z-index: 2; background: #f6f5f1; color: var(--ink-2); font-weight: 600;
                        border-bottom: 1px solid var(--grid); padding: .45rem .5rem; white-space: nowrap; }
   .tabla-eb td { padding: .35rem .5rem; border-bottom: 1px solid var(--grid); color: var(--ink); vertical-align: top; }
@@ -94,7 +98,10 @@
         <select id="orden" name="orden" class="form-select form-select-sm">
           {% for k, o in ordenes.items() %}<option value="{{ k }}" {% if k == f.orden %}selected{% endif %}>{{ o[0] }}</option>{% endfor %}
         </select></div>
-      <div class="col-6 col-lg-2"><button class="btn btn-primary btn-sm w-100"><i class="bi bi-funnel" aria-hidden="true"></i> Generar</button></div>
+      <div class="col-6 col-lg-1"><label class="form-label" for="tc">Tipo de cambio</label>
+        <input type="number" id="tc" name="tc" step="0.0001" min="1" value="{{ f.tc }}" class="form-control form-control-sm"
+               title="Para pasar a C$ los precios del catálogo que están en U$"></div>
+      <div class="col-6 col-lg-1"><button class="btn btn-primary btn-sm w-100"><i class="bi bi-funnel" aria-hidden="true"></i> Generar</button></div>
     </div>
     <div class="form-check mt-2 mb-0">
       <input class="form-check-input" type="checkbox" name="solo_con_existencia" value="1" id="solo_con_existencia" {% if f.solo_con_existencia %}checked{% endif %}>
@@ -145,7 +152,8 @@
     <table class="tabla-eb">
       <caption class="visually-hidden">Existencia y costo por producto</caption>
       <thead><tr><th scope="col">Producto</th><th scope="col">Marca</th><th scope="col" class="num">Existencia</th>
-        <th scope="col" class="num">Costo unitario</th><th scope="col" class="num">Costo total</th></tr></thead>
+        <th scope="col" class="num">Costo unitario</th><th scope="col" class="num">Costo total</th>
+        <th scope="col">Última compra</th><th scope="col">Última venta</th><th scope="col">Precios de venta C$</th></tr></thead>
       <tbody>
         {% for x in filas %}
         <tr>
@@ -158,10 +166,13 @@
           <td class="num">{{ cant(x.existencia) }}{% if x.uom and x.uom != 'UNI' %} <span class="small text-muted">{{ x.uom }}</span>{% endif %}</td>
           <td class="num">{{ monto(x.costo_unit) if x.costo_unit is not none else '—' }}</td>
           <td class="num costo {{ 'negativo' if x.costo_total < 0 }}">{{ monto(x.costo_total) }}</td>
+          <td class="fecha">{% if x.ultima_compra %}{{ x.ultima_compra.strftime('%d/%m/%Y') }}{% if x.origen_compra != 'compra' %}<div class="meta">{{ origen_compra[x.origen_compra] }}</div>{% endif %}{% else %}<span class="meta">sin ingresos</span>{% endif %}</td>
+          <td class="fecha">{% if x.ultima_venta %}{{ x.ultima_venta.strftime('%d/%m/%Y') }}{% else %}<span class="meta">sin ventas</span>{% endif %}</td>
+          <td class="precios">{% if x.precios|select|list %}{% for p in x.precios %}{% if p %}<div><b>P{{ loop.index }}</b> {{ "{:,.2f}".format(p) }}</div>{% endif %}{% endfor %}{% else %}<span class="meta">sin precio</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
-      <tfoot><tr><td colspan="2">Total · {{ "{:,}".format(t.productos) }} productos</td><td class="num">{{ cant(t.unidades) }}</td><td></td><td class="num">{{ monto(t.costo) }}</td></tr></tfoot>
+      <tfoot><tr><td colspan="2">Total · {{ "{:,}".format(t.productos) }} productos</td><td class="num">{{ cant(t.unidades) }}</td><td></td><td class="num">{{ monto(t.costo) }}</td><td colspan="3" class="small fw-normal text-muted">Precios en C$ (U$ × {{ f.tc }})</td></tr></tfoot>
     </table>
   </div>
   {% endif %}
