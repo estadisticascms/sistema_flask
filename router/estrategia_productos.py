@@ -712,6 +712,194 @@ def campana(id_):
                            resultados=RESULTADOS, dias_evaluar=DIAS_EVALUAR, meses_ok=MESES_OK)
 
 
+# ---------------------------------------------------------------- ventas de la campaña para comisión
+TIPOS_VENTA = {"": "Crédito y contado", "CREDITO": "Crédito", "CONTADO": "Contado"}
+
+
+def filtros_ventas(c, args):
+    """Por defecto, todo el período de la campaña (hasta su fin o hasta el último día con ventas cargadas)."""
+    hasta_def = min(c["fecha_fin"], date.today()) if c["fecha_fin"] else date.today()
+
+    def fecha(nombre, defecto):
+        try:
+            return datetime.strptime(args.get(nombre) or "", "%Y-%m-%d").date()
+        except ValueError:
+            return defecto
+    desde, hasta = fecha("desde", c["fecha_inicio"]), fecha("hasta", hasta_def)
+    if desde > hasta:
+        desde, hasta = hasta, desde
+    return {"desde": desde, "hasta": hasta, "vendedor": (args.get("vendedor") or "").strip(),
+            "tipo": args.get("tipo") if args.get("tipo") in TIPOS_VENTA else ""}
+
+
+def lineas_comision(c, productos, f):
+    """Líneas facturadas (sin anuladas) de los productos de la campaña en el período: neto = Sub-Total 2 (después del descuento,
+    sin IVA). Devuelve (líneas del vendedor elegido, todos los vendedores del período)."""
+    codigos = [p["codigo"] for p in productos]
+    if not codigos:
+        return [], []
+    where = [f"Codigo IN ({', '.join(['%s'] * len(codigos))})", "Fecha BETWEEN %s AND %s", "Estatus <> 'Anulado'"]
+    params = [*codigos, str(f["desde"]), str(f["hasta"])]
+    if f["tipo"]:
+        where.append("`Contado/Credito` = %s")
+        params.append(f["tipo"])
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(f"""
+            SELECT Fecha AS fecha, `No. Factura` AS factura, `Contado/Credito` AS tipo, `Tipo Factura` AS tipo_factura,
+                   TRIM(Cliente) AS cliente, TRIM(Vendedor) AS vendedor, Codigo AS codigo, Numero_parte AS parte, `Descrip Prod.` AS descripcion,
+                   Marca AS marca, `Cantidad Vendida` AS cantidad, `Precio Facturado` AS precio, `Sub-Total` AS subtotal, Descuento AS descuento,
+                   `Sub-Total 2` AS neto
+            FROM ventas_por_producto WHERE {' AND '.join(where)}
+            ORDER BY Vendedor, Fecha, `No. Factura`
+        """, params)
+        lineas = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    for x in lineas:
+        for k in ("cantidad", "precio", "subtotal", "descuento", "neto"):
+            x[k] = float(x[k] or 0)
+        x["desc_pct"] = x["descuento"] / x["subtotal"] * 100 if x["subtotal"] else 0.0
+        x["vendedor"] = x["vendedor"] or "Sin vendedor"
+        x["fecha_d"] = a_fecha(x["fecha"]) if x["fecha"] else None
+    vendedores = sorted({x["vendedor"] for x in lineas})
+    if f["vendedor"]:
+        lineas = [x for x in lineas if x["vendedor"] == f["vendedor"]]
+    return lineas, vendedores
+
+
+def resumen_vendedores(lineas):
+    """Por vendedor: facturas, líneas, unidades, neto (crédito y contado) y descuento dado."""
+    por = {}
+    for x in lineas:
+        v = por.setdefault(x["vendedor"], {"vendedor": x["vendedor"], "facturas": set(), "clientes": set(), "lineas": 0, "unidades": 0.0,
+                                            "credito": 0.0, "contado": 0.0, "neto": 0.0, "descuento": 0.0})
+        v["facturas"].add(x["factura"])
+        v["clientes"].add(x["cliente"])
+        v["lineas"] += 1
+        v["unidades"] += x["cantidad"]
+        v["neto"] += x["neto"]
+        v["descuento"] += x["descuento"]
+        v["credito" if (x["tipo"] or "").upper() == "CREDITO" else "contado"] += x["neto"]
+    filas = sorted(por.values(), key=lambda v: -v["neto"])
+    for v in filas:
+        v["facturas"], v["clientes"] = len(v["facturas"]), len(v["clientes"])
+    total = {k: sum(v[k] for v in filas) for k in ("lineas", "unidades", "credito", "contado", "neto", "descuento")}
+    total["facturas"] = len({x["factura"] for x in lineas})
+    total["clientes"] = len({x["cliente"] for x in lineas})
+    return filas, total
+
+
+@estrategia_bp.route("/campanas_mkt/<int:id_>/ventas")
+@requiere_acceso("estrategia_productos")
+def ventas_comision(id_):
+    c, productos = cargar_campana(id_)
+    if not c:
+        flash("La campaña no existe.", "warning")
+        return redirect(url_for("estrategia_productos.campanas"))
+    f = filtros_ventas(c, request.args)
+    lineas, vendedores = lineas_comision(c, productos, f)
+    por_vendedor, total = resumen_vendedores(lineas)
+    return render_template("campana_ventas.html", c=c, f=f, lineas=lineas, vendedores=vendedores, por_vendedor=por_vendedor, total=total,
+                           tipos=TIPOS_VENTA, productos=len(productos))
+
+
+@estrategia_bp.route("/campanas_mkt/<int:id_>/ventas/excel")
+@requiere_acceso("estrategia_productos")
+def ventas_comision_excel(id_):
+    c, productos = cargar_campana(id_)
+    if not c:
+        flash("La campaña no existe.", "warning")
+        return redirect(url_for("estrategia_productos.campanas"))
+    f = filtros_ventas(c, request.args)
+    lineas, _ = lineas_comision(c, productos, f)
+    por_vendedor, total = resumen_vendedores(lineas)
+    blanco, gris = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="F3F2EF")
+    titulo = (f"Campaña «{c['nombre']}» · ventas para comisión del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y}"
+              + (f" · {f['vendedor']}" if f["vendedor"] else "") + (f" · {TIPOS_VENTA[f['tipo']]}" if f["tipo"] else ""))
+    nota = "Neto = Sub-Total 2: después del descuento y sin IVA. Sin facturas anuladas. No descuenta devoluciones."
+
+    def cabecera(ws, columnas):
+        ws["A1"] = titulo
+        ws["A1"].font = Font(bold=True, size=13, color=VERDE)
+        ws["A2"] = nota
+        ws["A2"].font = Font(size=9, color="52514E")
+        for i, (nombre, ancho) in enumerate(columnas, start=1):
+            celda = ws.cell(row=4, column=i, value=nombre)
+            celda.font = blanco
+            celda.fill = PatternFill("solid", fgColor=NARANJA if nombre.startswith("Neto") else VERDE)
+            celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(i)].width = ancho
+        ws.row_dimensions[4].height = 30
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Por vendedor"
+    cabecera(ws, [("Vendedor", 30), ("Facturas", 10), ("Clientes", 10), ("Líneas", 9), ("Unidades", 11), ("Descuento C$", 15),
+                  ("Neto crédito C$", 17), ("Neto contado C$", 17), ("Neto total C$", 17)])
+    n = 5
+    for v in por_vendedor:
+        for col, valor in enumerate([v["vendedor"], v["facturas"], v["clientes"], v["lineas"], v["unidades"], v["descuento"],
+                                     v["credito"], v["contado"], v["neto"]], start=1):
+            ws.cell(row=n, column=col, value=round(valor, 2) if isinstance(valor, float) else valor)
+        n += 1
+    if por_vendedor:
+        ws.cell(row=n, column=1, value="TOTAL")
+        ws.cell(row=n, column=2, value=total["facturas"])
+        ws.cell(row=n, column=3, value=total["clientes"])
+        for col in range(4, 10):
+            ws.cell(row=n, column=col, value=f"=SUM({get_column_letter(col)}5:{get_column_letter(col)}{n - 1})")
+        for col in range(1, 10):
+            ws.cell(row=n, column=col).font = Font(bold=True, color=NARANJA if col == 9 else "000000")
+            ws.cell(row=n, column=col).fill = gris
+    for fila in ws.iter_rows(min_row=5, max_row=n, min_col=5, max_col=9):
+        for celda in fila:
+            celda.number_format = "#,##0.##" if celda.column == 5 else "#,##0.00"
+    ws.freeze_panes = "B5"
+
+    ws = wb.create_sheet("Detalle")
+    cabecera(ws, [("Vendedor", 24), ("Fecha", 11), ("No. Factura", 11), ("Contado / Crédito", 11), ("Tipo factura", 13), ("Cliente", 32),
+                  ("Código", 12), ("Nº parte", 16), ("Descripción", 36), ("Marca", 14), ("Cantidad", 9), ("Precio facturado", 13),
+                  ("Sub-Total", 13), ("Descuento C$", 12), ("% desc.", 8), ("Neto C$", 14)])
+    n = 5
+    for x in lineas:
+        valores = [x["vendedor"], x["fecha_d"], int(x["factura"]) if str(x["factura"] or "").isdigit() else x["factura"], x["tipo"],
+                   x["tipo_factura"], x["cliente"], x["codigo"], x["parte"], x["descripcion"], x["marca"], x["cantidad"], x["precio"],
+                   x["subtotal"], x["descuento"], x["desc_pct"] / 100, x["neto"]]
+        for col, valor in enumerate(valores, start=1):
+            celda = ws.cell(row=n, column=col, value=valor)
+            if celda.data_type == "f":   # texto que empieza con "=" no es fórmula
+                celda.data_type = "s"
+        ws.cell(row=n, column=2).number_format = "dd/mm/yyyy"
+        ws.cell(row=n, column=11).number_format = "#,##0.##"
+        for col in (12, 13, 14, 16):
+            ws.cell(row=n, column=col).number_format = "#,##0.00"
+        ws.cell(row=n, column=15).number_format = "0.0%"
+        n += 1
+    if lineas:
+        ws.cell(row=n, column=1, value=f"TOTAL · {len(lineas):,} líneas")
+        for col in (11, 13, 14, 16):
+            letra = get_column_letter(col)
+            ws.cell(row=n, column=col, value=f"=SUM({letra}5:{letra}{n - 1})").number_format = "#,##0.##" if col == 11 else "#,##0.00"
+        for col in range(1, 17):
+            ws.cell(row=n, column=col).font = Font(bold=True, color=NARANJA if col == 16 else "000000")
+            ws.cell(row=n, column=col).fill = gris
+    ws.freeze_panes = "D5"
+    ws.auto_filter.ref = f"A4:P{max(n - 1, 5)}"
+    for hoja in wb:
+        hoja.page_setup.orientation = "landscape"
+        hoja.page_setup.fitToWidth, hoja.page_setup.fitToHeight = 1, 0
+        hoja.sheet_properties.pageSetUpPr.fitToPage = True
+    salida = io.BytesIO()
+    wb.save(salida)
+    salida.seek(0)
+    nombre = "".join(ch if ch.isalnum() else "_" for ch in sin_tildes(c["nombre"]))[:40].strip("_")
+    return send_file(salida, as_attachment=True, download_name=f"campana_{nombre}_comision_{f['desde']:%Y%m%d}_{f['hasta']:%Y%m%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 def agregar_productos(id_):
     """Agrega a la campaña cualquier producto del catálogo, pegando o buscando códigos / números de parte."""
     volver = redirect(url_for("estrategia_productos.campana", id_=id_))

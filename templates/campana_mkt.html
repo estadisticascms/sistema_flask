@@ -44,6 +44,8 @@
       {% if c.estado == 'Activa' %}<button class="btn btn-sm" style="background: var(--contado); color: #fff" type="button" data-bs-toggle="collapse" data-bs-target="#agregar"
         aria-expanded="{{ 'true' if not filas else 'false' }}" aria-controls="agregar"><i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar productos</button>{% endif %}
       <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#editar" aria-expanded="false" aria-controls="editar"><i class="bi bi-pencil" aria-hidden="true"></i> Editar / cerrar</button>
+      {% if filas %}<a class="btn btn-outline-dark btn-sm" href="{{ url_for('estrategia_productos.ventas_comision', id_=c.id) }}"
+        title="Productos vendidos, cliente, vendedor, tipo de factura y neto con descuento, para pagar comisión"><i class="bi bi-cash-coin" aria-hidden="true"></i> Ventas para comisión</a>{% endif %}
       {% if filas %}<a class="btn btn-sm" style="background: var(--credito); color: #fff" href="{{ url_for('estrategia_productos.excel_campana', id_=c.id) }}"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Excel</a>{% endif %}
     </div>
   </div>

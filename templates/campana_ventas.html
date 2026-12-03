@@ -1,0 +1,125 @@
+{% extends "layout.html" %}
+{% block title %}Ventas para comisión · {{ c.nombre }}{% endblock %}
+{% macro num(v) %}{% set r = v|round(2) %}{{ "{:,.0f}".format(r) if r == r|int else "{:,.2f}".format(r) }}{% endmacro %}
+{% macro cs(v) %}{{ "{:,.2f}".format(v) }}{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='reportes.css') }}">
+<style>
+  .cv h4 { color: var(--credito); }
+  .cv .form-label { font-size: .78rem; color: var(--ink-2); margin-bottom: 2px; }
+  .cv .form-control-sm, .cv .form-select-sm { font-size: .82rem; min-height: 32px; }
+  .tabla-cv { width: 100%; font-size: .78rem; border-collapse: separate; border-spacing: 0; }
+  .tabla-cv.ancha { min-width: 1250px; }
+  .tabla-cv thead th { position: sticky; top: 0; z-index: 2; background: #f6f5f1; color: var(--ink-2); font-weight: 600;
+                       border-bottom: 1px solid var(--grid); padding: .45rem; white-space: nowrap; vertical-align: bottom; }
+  .tabla-cv td { padding: .35rem .45rem; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  .tabla-cv tbody tr:hover td { background: #faf9f6; }
+  .tabla-cv .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tabla-cv .meta { font-size: .7rem; color: var(--ink-3); }
+  .tabla-cv .neto { font-weight: 700; color: var(--credito); }
+  .tabla-cv tfoot td { position: sticky; bottom: 0; background: #f6f5f1; font-weight: 700; border-top: 2px solid var(--grid); padding: .45rem; }
+  .tabla-cv tr.vendedor td { background: #e9f4f2; color: var(--credito); font-weight: 700; border-bottom: 2px solid var(--credito); }
+  .tipo { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: .68rem; font-weight: 700; }
+  .tipo.credito { background: #e6f1ef; color: var(--credito); } .tipo.contado { background: #fff1e8; color: #9a3412; }
+  .btn-verde { background: var(--credito); border-color: var(--credito); color: #fff; }
+  .btn-verde:hover, .btn-verde:focus-visible { background: #025a52; border-color: #025a52; color: #fff; }
+  .cv .btn:focus-visible, .cv a:focus-visible { outline: 3px solid var(--contado); outline-offset: 2px; box-shadow: none; }
+</style>
+{% set params = {'desde': f.desde.isoformat(), 'hasta': f.hasta.isoformat(), 'vendedor': f.vendedor, 'tipo': f.tipo} %}
+<div class="dash cv container-fluid px-3 mt-2 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+    <div>
+      <h4 class="mb-0"><i class="bi bi-cash-coin" aria-hidden="true"></i> Ventas para comisión · {{ c.nombre }}</h4>
+      <div class="text-muted small">{{ productos }} productos en la campaña{% if c.descuento %} · {{ c.descuento|float|round(1) }}% de descuento de campaña{% endif %}
+        · del {{ f.desde.strftime('%d/%m/%Y') }} al {{ f.hasta.strftime('%d/%m/%Y') }}
+        · Neto = después del descuento y sin IVA, sin facturas anuladas.</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('estrategia_productos.campana', id_=c.id) }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a la campaña</a>
+      {% if lineas %}<a class="btn btn-verde btn-sm" href="{{ url_for('estrategia_productos.ventas_comision_excel', id_=c.id, **params) }}">
+        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>{% endif %}
+    </div>
+  </div>
+
+  <form method="get" class="card card-body py-2 mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-lg-2"><label class="form-label" for="desde">Desde</label>
+        <input type="date" id="desde" name="desde" value="{{ f.desde.isoformat() }}" class="form-control form-control-sm"></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="hasta">Hasta</label>
+        <input type="date" id="hasta" name="hasta" value="{{ f.hasta.isoformat() }}" class="form-control form-control-sm"></div>
+      <div class="col-12 col-lg-3"><label class="form-label" for="vendedor">Vendedor</label>
+        <select id="vendedor" name="vendedor" class="form-select form-select-sm"><option value="">Todos</option>
+          {% for v in vendedores %}<option {% if v == f.vendedor %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="tipo">Tipo de factura</label>
+        <select id="tipo" name="tipo" class="form-select form-select-sm">{% for k, v in tipos.items() %}<option value="{{ k }}" {% if k == f.tipo %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-lg-1 d-grid"><button class="btn btn-primary btn-sm"><i class="bi bi-search" aria-hidden="true"></i> Ver</button></div>
+    </div>
+  </form>
+
+  {% if not lineas %}
+    <div class="card card-body text-center text-muted py-4">No hay ventas de los productos de la campaña con estos filtros.</div>
+  {% else %}
+  <div class="row g-2 mb-3">
+    <div class="col-6 col-lg-3"><div class="card kpi kpi-hero"><div class="franja" style="background: var(--credito)"></div>
+      <div class="etiqueta">Neto vendido</div><div class="valor">C$ {{ cs(total.neto) }}</div>
+      <div class="sub">descuento dado C$ {{ cs(total.descuento) }}</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="etiqueta">Crédito / contado</div>
+      <div class="valor" style="font-size: 1.05rem"><span style="color: var(--credito)">C$ {{ cs(total.credito) }}</span></div>
+      <div class="sub"><span style="color: var(--contado)">contado C$ {{ cs(total.contado) }}</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="etiqueta">Facturas</div><div class="valor">{{ "{:,}".format(total.facturas) }}</div>
+      <div class="sub">{{ "{:,}".format(total.lineas) }} líneas · {{ num(total.unidades) }} unidades</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="etiqueta">Clientes · vendedores</div><div class="valor">{{ total.clientes }} · {{ por_vendedor|length }}</div></div></div>
+  </div>
+
+  <h6 class="fw-semibold" style="color: var(--credito)">Por vendedor</h6>
+  <div class="table-responsive border rounded-3 bg-white mb-3">
+    <table class="tabla-cv">
+      <thead><tr><th>Vendedor</th><th class="num">Facturas</th><th class="num">Clientes</th><th class="num">Líneas</th><th class="num">Unidades</th>
+        <th class="num">Descuento C$</th><th class="num">Neto crédito C$</th><th class="num">Neto contado C$</th><th class="num">Neto total C$</th><th></th></tr></thead>
+      <tbody>
+        {% for v in por_vendedor %}
+        <tr><td class="fw-semibold">{{ v.vendedor }}</td><td class="num">{{ v.facturas }}</td><td class="num">{{ v.clientes }}</td><td class="num">{{ v.lineas }}</td>
+          <td class="num">{{ num(v.unidades) }}</td><td class="num">{{ cs(v.descuento) }}</td><td class="num">{{ cs(v.credito) }}</td>
+          <td class="num">{{ cs(v.contado) }}</td><td class="num neto">{{ cs(v.neto) }}</td>
+          <td>{% if not f.vendedor %}<a href="{{ url_for('estrategia_productos.ventas_comision', id_=c.id, **dict(params, vendedor=v.vendedor)) }}">ver solo</a>{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if por_vendedor|length > 1 %}<tfoot><tr><td>Total</td><td class="num">{{ total.facturas }}</td><td class="num">{{ total.clientes }}</td><td class="num">{{ total.lineas }}</td>
+        <td class="num">{{ num(total.unidades) }}</td><td class="num">{{ cs(total.descuento) }}</td><td class="num">{{ cs(total.credito) }}</td>
+        <td class="num">{{ cs(total.contado) }}</td><td class="num neto">{{ cs(total.neto) }}</td><td></td></tr></tfoot>{% endif %}
+    </table>
+  </div>
+
+  <h6 class="fw-semibold" style="color: var(--credito)">Detalle de lo vendido</h6>
+  <div class="table-responsive border rounded-3 bg-white" style="max-height: 70vh">
+    <table class="tabla-cv ancha">
+      <thead><tr><th>Fecha</th><th>Factura</th><th>Tipo</th><th>Cliente</th><th>Producto</th><th class="num">Cant.</th><th class="num">Precio fact.</th>
+        <th class="num">Descuento</th><th class="num">Neto C$</th></tr></thead>
+      <tbody>
+        {% set ns = namespace(vendedor=None) %}
+        {% for x in lineas %}
+        {% if x.vendedor != ns.vendedor %}{% set ns.vendedor = x.vendedor %}
+        <tr class="vendedor"><td colspan="9"><i class="bi bi-person" aria-hidden="true"></i> {{ x.vendedor }}</td></tr>{% endif %}
+        <tr>
+          <td class="text-nowrap">{{ x.fecha_d.strftime('%d/%m/%Y') if x.fecha_d else x.fecha }}</td>
+          <td class="fw-semibold">{{ x.factura|int if x.factura is number else x.factura }}</td>
+          <td><span class="tipo {{ (x.tipo or '')|lower }}">{{ (x.tipo or '')|capitalize }}</span><div class="meta">{{ x.tipo_factura or '' }}</div></td>
+          <td style="max-width: 240px">{{ x.cliente }}</td>
+          <td style="max-width: 300px">{{ x.descripcion }}<div class="meta"><strong class="text-body">{{ x.marca or 'sin marca' }}</strong> · {{ x.parte }} · {{ x.codigo }}</div></td>
+          <td class="num">{{ num(x.cantidad) }}</td>
+          <td class="num">{{ cs(x.precio) }}</td>
+          <td class="num">{% if x.descuento %}{{ cs(x.descuento) }}<div class="meta">{{ x.desc_pct|round(1) }}%</div>{% else %}—{% endif %}</td>
+          <td class="num neto">{{ cs(x.neto) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="5">Total · {{ "{:,}".format(total.lineas) }} líneas</td><td class="num">{{ num(total.unidades) }}</td><td></td>
+        <td class="num">{{ cs(total.descuento) }}</td><td class="num neto">{{ cs(total.neto) }}</td></tr></tfoot>
+    </table>
+  </div>
+  <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i>
+    Incluye toda venta de los productos de la campaña dentro de las fechas, aunque el producto se haya agregado a la campaña después del inicio.
+    No descuenta devoluciones.</p>
+  {% endif %}
+</div>
+{% endblock %}
