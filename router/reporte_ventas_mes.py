@@ -1,5 +1,7 @@
 """Ventas netas por mes: comparativo de varios meses (de 1 a 12) con vendedores ordenados de mayor a menor venta
-(contado, crédito y devoluciones), y ranking de los 10 productos y las 10 marcas con más venta."""
+(contado, crédito y devoluciones), y ranking de los 10 productos y las 10 marcas con más venta.
+El Excel trae además la hoja «Vendedor y bodega»: lo mismo por vendedor, abierto por la bodega de la factura. Las devoluciones no
+traen bodega: se toma la de la factura devuelta (por número de factura y cliente; si no, solo por número)."""
 import io
 from datetime import date, datetime, timedelta
 
@@ -130,6 +132,66 @@ def ventas_vendedores(p):
     return filas, totales
 
 
+def ventas_vendedores_bodega(p):
+    """Como ventas_vendedores, pero por vendedor y bodega. Devuelve [{vendedor, tipo, total, bodegas: [{bodega, meses, total}]}]."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(f"""
+        SELECT d.Mes, d.Vendedor, d.Bodega, MAX(e.tipo), SUM(d.contado), SUM(d.credito), SUM(d.devoluciones)
+        FROM (
+            SELECT DATE_FORMAT(v.fecha, '%Y-%m') AS Mes,
+                   CASE WHEN v.cliente = '{EJERCITO}' THEN '{EJERCITO}' ELSE v.Vendedor END AS Vendedor,
+                   TRIM(v.Bodega) AS Bodega,
+                   SUM(CASE WHEN v.tipo_venta = 'Contado' THEN v.neto ELSE 0 END) AS contado,
+                   SUM(CASE WHEN v.tipo_venta = 'Credito' THEN v.neto ELSE 0 END) AS credito,
+                   0 AS devoluciones
+            FROM ventas_historicas v
+            WHERE v.fecha BETWEEN %s AND %s AND v.estado_factura <> 'Anulado'
+            GROUP BY 1, 2, 3
+            UNION ALL
+            SELECT DATE_FORMAT(r.fechadv, '%Y-%m'),
+                   CASE WHEN r.cliente = '{EJERCITO}' THEN '{EJERCITO}' ELSE r.Vendedor END,
+                   TRIM(COALESCE(b1.bodega, b2.bodega)),
+                   0, 0, SUM(r.totaldv) / 1.15
+            FROM devoluciones r
+            LEFT JOIN (SELECT factura, cliente, MAX(Bodega) AS bodega FROM ventas_historicas
+                       WHERE factura IN (SELECT factura FROM devoluciones WHERE fechadv BETWEEN %s AND %s) GROUP BY factura, cliente) b1
+                   ON b1.factura = r.factura AND b1.cliente = r.cliente
+            LEFT JOIN (SELECT factura, MAX(Bodega) AS bodega FROM ventas_historicas
+                       WHERE factura IN (SELECT factura FROM devoluciones WHERE fechadv BETWEEN %s AND %s) GROUP BY factura) b2
+                   ON b2.factura = r.factura
+            WHERE r.fechadv BETWEEN %s AND %s AND r.estado = 'Cerrado'
+            GROUP BY 1, 2, 3
+        ) d
+        LEFT JOIN (SELECT tipo, nombre FROM cat_vendedor GROUP BY tipo, nombre) e ON e.nombre = d.Vendedor
+        GROUP BY d.Mes, d.Vendedor, d.Bodega
+    """, (p["inicio"], p["fin"]) * 4)
+    registros = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    vacio = lambda: {"contado": 0.0, "credito": 0.0, "devoluciones": 0.0, "neto": 0.0}
+    vendedores = {}
+    for mes, vendedor, bodega, tipo, contado, credito, devol in registros:
+        if mes not in p["meses"]:
+            continue
+        x = vendedores.setdefault(vendedor or "Sin vendedor", {
+            "vendedor": EJERCITO.title() if vendedor == EJERCITO else nombre_limpio(vendedor),
+            "tipo": "Ejército" if vendedor == EJERCITO else (tipo or "Sin tipo").title(),
+            "meses": {m: vacio() for m in p["meses"]}, "total": vacio(), "bodegas": {}})
+        b = x["bodegas"].setdefault(bodega or "Sin bodega", {"bodega": bodega or "Sin bodega", "meses": {m: vacio() for m in p["meses"]},
+                                                             "total": vacio()})
+        valores = {"contado": float(contado or 0), "credito": float(credito or 0), "devoluciones": float(devol or 0)}
+        valores["neto"] = valores["contado"] + valores["credito"] - valores["devoluciones"]
+        for destino in (b["meses"][mes], b["total"], x["meses"][mes], x["total"]):
+            for k, v in valores.items():
+                destino[k] += v
+    filas = sorted(vendedores.values(), key=lambda x: -x["total"]["neto"])
+    for x in filas:
+        x["bodegas"] = sorted(x["bodegas"].values(), key=lambda b: -b["total"]["neto"])
+    return filas
+
+
 # -----------------------------
 # Productos y marcas: venta facturada (sin devoluciones) por mes, desde ventas_por_producto
 # -----------------------------
@@ -221,6 +283,83 @@ def titulo(ws, texto, p):
     ws["A2"].font = Font(size=9, color="52514E")
 
 
+def hoja_vendedor_bodega(wb, p, campos, dinero):
+    """Hoja «Vendedor y bodega»: cada vendedor con una fila por bodega y su subtotal; al final, total por bodega."""
+    vendedores = ventas_vendedores_bodega(p)
+    ws = wb.create_sheet("Vendedor y bodega")
+    titulo(ws, "Ventas netas por vendedor y bodega", p)
+    ws["A3"] = "Bodega de la factura. Las devoluciones van a la bodega de la factura devuelta."
+    ws["A3"].font = Font(size=9, italic=True, color="52514E")
+    columnas = [("#", 5), ("Vendedor", 28), ("Tipo", 16), ("Bodega", 26)]
+    for m in p["meses"] + ["total"]:
+        nombre = "Total" if m == "total" else etiqueta(m)
+        columnas += [(f"{nombre} Contado", 14), (f"{nombre} Crédito", 14), (f"{nombre} Devol.", 13), (f"{nombre} Neto", 15)]
+    encabezados(ws, 4, columnas, naranja={c for c, _ in columnas if c.endswith("Neto")})
+    gris, verde_claro = PatternFill("solid", fgColor="F3F2EF"), PatternFill("solid", fgColor="E9F4F2")
+    ultima = len(columnas)
+
+    def valores(z):
+        fila = []
+        for m in p["meses"]:
+            fila += [z["meses"][m][k] for k in campos]
+        return fila + [z["total"][k] for k in campos]
+
+    n, subtotales, bodegas = 5, [], {}
+    for i, x in enumerate(vendedores, start=1):
+        ini = n
+        for b in x["bodegas"]:
+            for col, v in enumerate([i, x["vendedor"], x["tipo"], b["bodega"]] + valores(b), start=1):
+                c = ws.cell(row=n, column=col, value=v)
+                if col > 4:
+                    c.number_format = dinero
+            t = bodegas.setdefault(b["bodega"], {"bodega": b["bodega"], "meses": {m: dict.fromkeys(campos, 0.0) for m in p["meses"]},
+                                                 "total": dict.fromkeys(campos, 0.0)})
+            for m in p["meses"]:
+                for k in campos:
+                    t["meses"][m][k] += b["meses"][m][k]
+            for k in campos:
+                t["total"][k] += b["total"][k]
+            n += 1
+        ws.cell(row=n, column=2, value=f"Total {x['vendedor']}")
+        ws.cell(row=n, column=4, value=f"{len(x['bodegas'])} bodega{'s' if len(x['bodegas']) != 1 else ''}")
+        for col in range(5, ultima + 1):
+            letra = get_column_letter(col)
+            ws.cell(row=n, column=col, value=f"=SUM({letra}{ini}:{letra}{n - 1})").number_format = dinero
+        for col in range(1, ultima + 1):
+            ws.cell(row=n, column=col).font = Font(bold=True)
+            ws.cell(row=n, column=col).fill = gris
+        subtotales.append(n)
+        n += 1
+    if subtotales:
+        ws.cell(row=n, column=2, value="TOTAL GENERAL")
+        for col in range(5, ultima + 1):
+            letra = get_column_letter(col)
+            ws.cell(row=n, column=col, value="=" + "+".join(f"{letra}{s}" for s in subtotales)).number_format = dinero
+        for col in range(1, ultima + 1):
+            ws.cell(row=n, column=col).font = Font(bold=True, color=VERDE)
+            ws.cell(row=n, column=col).fill = verde_claro
+        n += 3
+
+        # Resumen por bodega
+        ws.cell(row=n, column=2, value="TOTAL POR BODEGA").font = Font(bold=True, size=12, color=VERDE)
+        n += 1
+        ini = n
+        for i, b in enumerate(sorted(bodegas.values(), key=lambda b: -b["total"]["neto"]), start=1):
+            for col, v in enumerate([i, None, None, b["bodega"]] + valores(b), start=1):
+                c = ws.cell(row=n, column=col, value=v)
+                if col > 4:
+                    c.number_format = dinero
+            n += 1
+        ws.cell(row=n, column=4, value="Total")
+        for col in range(5, ultima + 1):
+            letra = get_column_letter(col)
+            ws.cell(row=n, column=col, value=f"=SUM({letra}{ini}:{letra}{n - 1})").number_format = dinero
+        for col in range(1, ultima + 1):
+            ws.cell(row=n, column=col).font = Font(bold=True)
+            ws.cell(row=n, column=col).fill = gris
+    ws.freeze_panes = "E5"
+
+
 @reporte_ventas_mes_bp.route("/reporte_ventas_mes/excel")
 @requiere_acceso("reporte_ventas_mes")
 def descargar_excel():
@@ -256,6 +395,8 @@ def descargar_excel():
         c = ws.cell(row=tot, column=i, value=f"=SUM({letra}5:{letra}{tot - 1})")
         c.font, c.number_format = Font(bold=True), dinero
     ws.freeze_panes = "D5"
+
+    hoja_vendedor_bodega(wb, p, campos, dinero)
 
     # Productos y marcas: venta por mes
     for nombre_hoja, filas, clave in (("Top 10 productos", r["productos"], "producto"), ("Top 10 marcas", r["marcas"], "marca")):
