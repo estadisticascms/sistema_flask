@@ -1,6 +1,8 @@
 """Existencias y costo por bodega: una o varias bodegas a la vez, con total al costo y orden por montos.
 El costo es el Monto Final de cada bodega (el mismo valor de inventario del dashboard), en córdobas.
-Cada producto lleva además su última compra y última venta (transacciones de inventario) y los precios 1 a 4 del catálogo en C$."""
+Cada producto lleva además su última compra y última venta (transacciones de inventario) y los precios 1 a 4 del catálogo en C$.
+Rotación (mismo criterio que Productos con poco movimiento): meses de existencia = existencia total en todas las bodegas ÷ venta
+mensual neta de los últimos 12 meses. Se vende: menos de 12 meses · Lento: 12 a 24 · Muy lento: 24 o más · Sin venta en 12 meses."""
 import io
 from datetime import datetime
 
@@ -17,6 +19,9 @@ from router.productos_sin_movimiento import TC_DEFECTO
 from router.sugerido_compras import a_fecha, en_lotes
 
 existencias_bodegas_bp = Blueprint("existencias_bodegas", __name__)
+
+ROTACION = {"se_vende": "Se vende", "lento": "Lento", "muy_lento": "Muy lento", "sin_venta": "Sin venta 12 m"}
+MESES_LENTO, MESES_MUY_LENTO = 12, 24
 
 MAX_FILAS_PANTALLA = 2000        # el Excel lleva todo
 VERDE, NARANJA = "027266", "FE6412"
@@ -39,6 +44,7 @@ def leer_filtros(fuente):
         "proveedores": sorted({p.strip() for p in fuente.getlist("proveedor") if p.strip()}),
         "q": (fuente.get("q") or "").strip(),
         "orden": fuente.get("orden") if fuente.get("orden") in ORDENES else "costo_total_desc",
+        "rotacion": fuente.get("rotacion") if fuente.get("rotacion") in ROTACION else "",
         # por defecto solo unidades reales; la casilla desmarcada manda "0"
         "solo_con_existencia": fuente.get("solo_con_existencia", "1") == "1",
         "tc": tipo_cambio(fuente.get("tc")),
@@ -57,7 +63,7 @@ def params_url(f):
     p = [("bodega", b) for b in f["bodegas"]]
     p += [("marca", m) for m in f["marcas"]]
     p += [("proveedor", m) for m in f["proveedores"]]
-    p += [(k, f[k]) for k in ("q", "orden") if f[k]]
+    p += [(k, f[k]) for k in ("q", "orden", "rotacion") if f[k]]
     if f["tc"] != TC_DEFECTO:
         p.append(("tc", f["tc"]))
     return p + [("solo_con_existencia", "1" if f["solo_con_existencia"] else "0")]
@@ -71,6 +77,8 @@ def descripcion_filtros(f):
         partes.append(("Marca: " if len(f["marcas"]) == 1 else "Marcas: ") + ", ".join(f["marcas"]))
     if f["q"]:
         partes.append(f"Búsqueda: {f['q']}")
+    if f["rotacion"]:
+        partes.append(f"Rotación: {ROTACION[f['rotacion']]}")
     return " · ".join(partes)
 
 
@@ -174,6 +182,30 @@ def agregar_compras_ventas_precios(filas, tc):
     return filas
 
 
+def clasificar_rotacion(filas):
+    """Agrega a cada producto su rotación con los datos de Productos con poco movimiento (caché de 10 minutos)."""
+    from router.estrategia_productos import datos_base   # aquí para no cargar ese módulo al importar este
+    base = datos_base()
+    for x in filas:
+        existencia = base["existencias"].get(x["codigo"], 0.0)   # todas las bodegas, solo saldos positivos
+        v12 = base["ventas"].get(x["codigo"], (0.0, 0.0, 0))[0]
+        mensual = v12 / 12
+        meses = existencia / mensual if mensual > 0 else None
+        if mensual <= 0:
+            clase = "sin_venta"
+        elif meses >= MESES_MUY_LENTO:
+            clase = "muy_lento"
+        elif meses >= MESES_LENTO:
+            clase = "lento"
+        else:
+            clase = "se_vende"
+        ingreso = base["ingreso"].get(x["codigo"])
+        x.update(rotacion=clase, venta_mensual=mensual, meses_existencia=meses,
+                 # compra de menos de 3 meses: puede verse lento solo porque es nueva
+                 compra_reciente=bool(ingreso and (base["fin"] - ingreso).days <= 92 and clase != "se_vende"))
+    return base["fin"]
+
+
 ORIGEN_COMPRA = {"compra": "", "inicial": "inventario inicial", "ajuste": "ajuste de entrada (sin compras)"}
 
 
@@ -214,10 +246,11 @@ def calcular(f):
             continue
         x = productos.setdefault(codigo, {"codigo": codigo, "nombre": (nombre or "").strip(), "numero_parte": (parte or "").strip(),
                                           "marca": (marca or "").strip() or "Sin marca", "uom": uom or "",
-                                          "existencia": 0.0, "costo_total": 0.0, "detalle": []})
+                                          "existencia": 0.0, "costo_total": 0.0, "detalle": [], "montos": []})
         x["existencia"] += cantidad
         x["costo_total"] += monto
         x["detalle"].append((bodega, cantidad))
+        x["montos"].append((bodega, monto, cantidad))
         b = bodegas.setdefault(bodega, {"bodega": bodega, "productos": 0, "unidades": 0.0, "costo": 0.0})
         b["productos"] += 1
         b["unidades"] += cantidad
@@ -228,13 +261,29 @@ def calcular(f):
         x["costo_unit"] = x["costo_total"] / x["existencia"] if x["existencia"] > 0 else None
         x["detalle"].sort(key=lambda d: -d[1])
     filas.sort(key=ORDENES[f["orden"]][1])
+    corte = clasificar_rotacion(filas)
+    resumen_rot = {k: {"productos": 0, "costo": 0.0} for k in ROTACION}
+    for x in filas:
+        resumen_rot[x["rotacion"]]["productos"] += 1
+        resumen_rot[x["rotacion"]]["costo"] += x["costo_total"]
+    if f["rotacion"]:
+        filas = [x for x in filas if x["rotacion"] == f["rotacion"]]
+        bodegas = {}
+        for x in filas:
+            for bodega, cantidad in x["detalle"]:
+                bodegas.setdefault(bodega, {"bodega": bodega, "productos": 0, "unidades": 0.0, "costo": 0.0})
+            for bodega, monto, cantidad in x["montos"]:
+                b = bodegas[bodega]
+                b["productos"] += 1
+                b["unidades"] += cantidad
+                b["costo"] += monto
 
     total = sum(x["costo_total"] for x in filas)
     por_bodega = sorted(bodegas.values(), key=lambda b: -b["costo"])
     for b in por_bodega:
         b["pct"] = b["costo"] / total * 100 if total else 0
     return filas, por_bodega, {"productos": len(filas), "unidades": sum(x["existencia"] for x in filas), "costo": total,
-                               "bodegas": len(por_bodega), "fuera": fuera}
+                               "bodegas": len(por_bodega), "fuera": fuera, "rotacion": resumen_rot, "corte": corte}
 
 
 def texto_detalle(x):
@@ -251,7 +300,8 @@ def reporte():
     filas, por_bodega, t = calcular(f)
     return render_template("existencias_bodegas.html", f=f, filas=agregar_compras_ventas_precios(filas[:MAX_FILAS_PANTALLA], f["tc"]), t=t, por_bodega=por_bodega,
                            bodegas=lista_bodegas(), marcas=lista_marcas(), proveedores=lista_proveedores(), ordenes=ORDENES, params=params_url(f),
-                           filtros_txt=descripcion_filtros(f), texto_detalle=texto_detalle, origen_compra=ORIGEN_COMPRA)
+                           filtros_txt=descripcion_filtros(f), texto_detalle=texto_detalle, origen_compra=ORIGEN_COMPRA,
+                           rotaciones=ROTACION, meses_lento=MESES_LENTO, meses_muy_lento=MESES_MUY_LENTO)
 
 
 def encabezados(ws, fila, columnas):
@@ -283,13 +333,16 @@ def excel():
     ws["A1"] = "Grupo Comersa · Existencias y costo por bodega"
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
     ws["A2"] = (f"{descripcion_filtros(f)} · Orden: {ORDENES[f['orden']][0]} · Precios del catálogo en C$ (U$ × TC {f['tc']:g}) · "
-                f"Última compra = último ingreso por orden de compra · Generado {datetime.now():%d/%m/%Y %H:%M}")
+                f"Última compra = último ingreso por orden de compra · Rotación: meses de existencia (todas las bodegas) ÷ venta mensual "
+                f"de 12 meses; se vende < {MESES_LENTO}, lento {MESES_LENTO}–{MESES_MUY_LENTO}, muy lento ≥ {MESES_MUY_LENTO} · "
+                f"Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
     ft = 4
     encabezados(ws, ft, [("Código", 12), ("Nº parte", 20), ("Descripción", 42), ("Equivalencias", 34), ("Marca", 16), ("Segmento", 16),
                          ("Familia", 22), ("Subfamilia", 24), ("Unidad", 8), ("Bodegas", 44), ("Existencia", 11), ("Costo unitario C$", 14),
                          ("Costo total C$", 16), ("Última compra", 12), ("Origen", 14), ("Última venta", 12),
-                         ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12)])
+                         ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12),
+                         ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11)])
     clase, equivalencias = clasificacion()
     for n, x in enumerate(filas, start=ft + 1):
         codigo = str(x["codigo"]).strip()
@@ -306,6 +359,10 @@ def excel():
         ws.cell(row=n, column=16, value=x["ultima_venta"]).number_format = "dd/mm/yyyy"
         for k, precio in enumerate(x["precios"]):
             ws.cell(row=n, column=17 + k, value=round(precio, 2) if precio else None).number_format = "#,##0.00"
+        c = ws.cell(row=n, column=21, value=ROTACION[x["rotacion"]] + (" (compra reciente)" if x["compra_reciente"] else ""))
+        c.font = Font(bold=True, color={"se_vende": VERDE, "lento": "854D0E", "muy_lento": "9A3412", "sin_venta": "B42318"}[x["rotacion"]])
+        ws.cell(row=n, column=22, value=round(x["meses_existencia"], 1) if x["meses_existencia"] is not None else None).number_format = "#,##0.0"
+        ws.cell(row=n, column=23, value=round(x["venta_mensual"], 2)).number_format = "#,##0.##"
     if filas:
         tot = ft + len(filas) + 1
         ws.cell(row=tot, column=1, value=f"Total · {len(filas):,} productos").font = Font(bold=True)
@@ -315,7 +372,7 @@ def excel():
             c.font = Font(bold=True)
             c.number_format = formato
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
-    ws.auto_filter.ref = f"A{ft}:T{ft + max(len(filas), 1)}"
+    ws.auto_filter.ref = f"A{ft}:W{ft + max(len(filas), 1)}"
 
     hoja = wb.create_sheet("Por bodega")
     encabezados(hoja, 1, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11)])

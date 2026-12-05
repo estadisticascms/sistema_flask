@@ -19,6 +19,13 @@
   .lista-marcas .n { font-size: .7rem; color: var(--ink-3); }
   .tabla-eb { width: 100%; font-size: .8rem; border-collapse: separate; border-spacing: 0; min-width: 720px; }
   .tabla-eb .fecha { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .rot { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: .7rem; font-weight: 700; white-space: nowrap; }
+  .rot.se_vende { background: #e6f1ef; color: var(--credito); } .rot.lento { background: #fef7e0; color: #854d0e; }
+  .rot.muy_lento { background: #fff1e8; color: #9a3412; } .rot.sin_venta { background: #fde8e8; color: #b42318; }
+  .tabla-eb td.rotacion { white-space: nowrap; } .tabla-eb td.rotacion .meta { font-size: .68rem; color: var(--ink-3); }
+  .chip-rot { text-decoration: none; border: 1px solid var(--grid); border-radius: 10px; padding: .35rem .6rem; display: block; color: var(--ink); height: 100%; }
+  .chip-rot:hover, .chip-rot.activo { border-color: var(--credito); background: #f3f9f8; }
+  .chip-rot .n { font-size: 1.05rem; font-weight: 700; } .chip-rot .sub { font-size: .72rem; color: var(--ink-3); }
   .tabla-eb .fecha .meta, .tabla-eb .precios .meta { font-size: .68rem; color: var(--ink-3); }
   .tabla-eb .precios { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .74rem; line-height: 1.3; }
   .tabla-eb .precios b { display: inline-block; width: 1.6em; color: var(--ink-3); font-weight: 600; }
@@ -98,6 +105,9 @@
         <select id="orden" name="orden" class="form-select form-select-sm">
           {% for k, o in ordenes.items() %}<option value="{{ k }}" {% if k == f.orden %}selected{% endif %}>{{ o[0] }}</option>{% endfor %}
         </select></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="rotacion">Rotación</label>
+        <select id="rotacion" name="rotacion" class="form-select form-select-sm"><option value="">Todas</option>
+          {% for k, v in rotaciones.items() %}<option value="{{ k }}" {% if k == f.rotacion %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
       <div class="col-6 col-lg-1"><label class="form-label" for="tc">Tipo de cambio</label>
         <input type="number" id="tc" name="tc" step="0.0001" min="1" value="{{ f.tc }}" class="form-control form-control-sm"
                title="Para pasar a C$ los precios del catálogo que están en U$"></div>
@@ -121,6 +131,18 @@
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Unidades</div><div class="valor">{{ cant(t.unidades) }}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Bodegas</div><div class="valor">{{ t.bodegas }}</div></div></div>
   </div>
+
+  {% set sin_rot = params|rejectattr(0, 'equalto', 'rotacion')|list %}
+  <div class="row g-2 mb-2">
+    {% for k, v in rotaciones.items() %}{% set d = t.rotacion[k] %}
+    <div class="col-6 col-lg-3"><a class="chip-rot {{ 'activo' if f.rotacion == k }}"
+       href="{{ url_for('existencias_bodegas.reporte') }}?{{ (sin_rot + ([] if f.rotacion == k else [('rotacion', k)]))|urlencode }}">
+      <span class="rot {{ k }}">{{ v }}</span> <span class="n ms-1">{{ "{:,}".format(d.productos) }}</span>
+      <div class="sub">{{ monto(d.costo) }} al costo · {% if k == 'se_vende' %}menos de {{ meses_lento }} meses de existencia{% elif k == 'lento' %}{{ meses_lento }} a {{ meses_muy_lento }} meses{% elif k == 'muy_lento' %}{{ meses_muy_lento }} meses o más{% else %}sin ventas en 12 meses{% endif %}</div></a></div>
+    {% endfor %}
+  </div>
+  <div class="small text-muted mb-2">Rotación: existencia total en todas las bodegas ÷ venta mensual neta de los últimos 12 meses (al {{ t.corte.strftime('%d/%m/%Y') }}), igual que en Productos con poco movimiento.
+    {% if f.rotacion %}Clic otra vez en la tarjeta para quitar el filtro.{% else %}Clic en una tarjeta para ver solo esos productos.{% endif %}</div>
 
   {% if por_bodega|length > 1 %}
   <div class="table-responsive border rounded-3 bg-white mb-3" style="max-height: 260px">
@@ -153,7 +175,7 @@
       <caption class="visually-hidden">Existencia y costo por producto</caption>
       <thead><tr><th scope="col">Producto</th><th scope="col">Marca</th><th scope="col" class="num">Existencia</th>
         <th scope="col" class="num">Costo unitario</th><th scope="col" class="num">Costo total</th>
-        <th scope="col">Última compra</th><th scope="col">Última venta</th><th scope="col">Precios de venta C$</th></tr></thead>
+        <th scope="col">Rotación</th><th scope="col">Última compra</th><th scope="col">Última venta</th><th scope="col">Precios de venta C$</th></tr></thead>
       <tbody>
         {% for x in filas %}
         <tr>
@@ -166,13 +188,16 @@
           <td class="num">{{ cant(x.existencia) }}{% if x.uom and x.uom != 'UNI' %} <span class="small text-muted">{{ x.uom }}</span>{% endif %}</td>
           <td class="num">{{ monto(x.costo_unit) if x.costo_unit is not none else '—' }}</td>
           <td class="num costo {{ 'negativo' if x.costo_total < 0 }}">{{ monto(x.costo_total) }}</td>
+          <td class="rotacion"><span class="rot {{ x.rotacion }}">{{ rotaciones[x.rotacion] }}</span>
+            <div class="meta">{% if x.meses_existencia is not none %}{{ "{:,.1f}".format(x.meses_existencia) }} meses · {{ cant(x.venta_mensual) }}/mes{% else %}0 vendidas en 12 m{% endif %}</div>
+            {% if x.compra_reciente %}<div class="meta">compra reciente</div>{% endif %}</td>
           <td class="fecha">{% if x.ultima_compra %}{{ x.ultima_compra.strftime('%d/%m/%Y') }}{% if x.origen_compra != 'compra' %}<div class="meta">{{ origen_compra[x.origen_compra] }}</div>{% endif %}{% else %}<span class="meta">sin ingresos</span>{% endif %}</td>
           <td class="fecha">{% if x.ultima_venta %}{{ x.ultima_venta.strftime('%d/%m/%Y') }}{% else %}<span class="meta">sin ventas</span>{% endif %}</td>
           <td class="precios">{% if x.precios|select|list %}{% for p in x.precios %}{% if p %}<div><b>P{{ loop.index }}</b> {{ "{:,.2f}".format(p) }}</div>{% endif %}{% endfor %}{% else %}<span class="meta">sin precio</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
-      <tfoot><tr><td colspan="2">Total · {{ "{:,}".format(t.productos) }} productos</td><td class="num">{{ cant(t.unidades) }}</td><td></td><td class="num">{{ monto(t.costo) }}</td><td colspan="3" class="small fw-normal text-muted">Precios en C$ (U$ × {{ f.tc }})</td></tr></tfoot>
+      <tfoot><tr><td colspan="2">Total · {{ "{:,}".format(t.productos) }} productos</td><td class="num">{{ cant(t.unidades) }}</td><td></td><td class="num">{{ monto(t.costo) }}</td><td colspan="4" class="small fw-normal text-muted">Precios en C$ (U$ × {{ f.tc }})</td></tr></tfoot>
     </table>
   </div>
   {% endif %}
