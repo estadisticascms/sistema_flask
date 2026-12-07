@@ -1,5 +1,7 @@
 """Existencias y costo por bodega: una o varias bodegas a la vez, con total al costo y orden por montos.
-El costo es el Monto Final de cada bodega (el mismo valor de inventario del dashboard), en córdobas.
+Costo = existencia × Costo Promedio del catálogo (en córdobas, aunque la moneda del producto sea U$). El Monto Final del Reporte de
+Análisis de Inventario no sirve por bodega: arrastra diferencias de costo de los traslados (montos sin unidades, costos inflados).
+Solo si el producto no tiene costo promedio en el catálogo se usa ese Monto Final.
 Cada producto lleva además su última compra y última venta (transacciones de inventario) y los precios 1 a 4 del catálogo en C$.
 Rotación (mismo criterio que Productos con poco movimiento): meses de existencia = existencia total en todas las bodegas ÷ venta
 mensual neta de los últimos 12 meses. Se vende: menos de 12 meses · Lento: 12 a 24 · Muy lento: 24 o más · Sin venta en 12 meses."""
@@ -233,14 +235,23 @@ def calcular(f):
             FROM existencias_bodega WHERE {' AND '.join(where)}
         """, params)
         registros = cursor.fetchall()
+        # Costo promedio del catálogo (en C$ aunque la moneda del producto sea U$)
+        cursor.execute("SELECT `Codigo Producto`, `Costo Promedio` FROM catalogo_productos WHERE `Costo Promedio` > 0")
+        costos = {c: float(v) for c, v in cursor.fetchall()}
     finally:
         cursor.close()
         conn.close()
 
-    productos, bodegas, fuera = {}, {}, 0.0
-    for bodega, codigo, nombre, parte, marca, uom, cantidad, monto in registros:
-        cantidad, monto = float(cantidad or 0), float(monto or 0)
-        # Negativos y saldos de costo sin unidades quedan fuera, pero se informa el monto
+    productos, bodegas, fuera, sin_costo = {}, {}, 0.0, set()
+    for bodega, codigo, nombre, parte, marca, uom, cantidad, monto_final in registros:
+        cantidad, costo_prom = float(cantidad or 0), costos.get(codigo, 0.0)
+        if costo_prom > 0:
+            monto = cantidad * costo_prom
+        else:   # sin costo en el catálogo: lo que diga el reporte de inventario
+            monto = float(monto_final or 0)
+            if cantidad > 0:
+                sin_costo.add(codigo)
+        # Las existencias negativas quedan fuera, pero se informa su valor
         if f["solo_con_existencia"] and cantidad <= 0:
             fuera += monto
             continue
@@ -283,7 +294,8 @@ def calcular(f):
     for b in por_bodega:
         b["pct"] = b["costo"] / total * 100 if total else 0
     return filas, por_bodega, {"productos": len(filas), "unidades": sum(x["existencia"] for x in filas), "costo": total,
-                               "bodegas": len(por_bodega), "fuera": fuera, "rotacion": resumen_rot, "corte": corte}
+                               "bodegas": len(por_bodega), "fuera": fuera, "rotacion": resumen_rot, "corte": corte,
+                               "sin_costo": len(sin_costo & {x["codigo"] for x in filas})}
 
 
 def texto_detalle(x):

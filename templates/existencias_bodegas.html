@@ -126,7 +126,7 @@
   <div class="row g-2 mb-2">
     <div class="col-6 col-lg"><div class="card kpi kpi-hero"><div class="franja" style="background: var(--contado)"></div>
       <div class="etiqueta">Costo total</div><div class="valor">{{ monto(t.costo) }}</div>
-      <div class="sub">{% if f.solo_con_existencia and t.fuera %}Sin incluir {{ monto(t.fuera) }} de negativos y saldos{% else %}Valor del inventario al costo{% endif %}</div></div></div>
+      <div class="sub">Existencia × costo promedio del catálogo{% if f.solo_con_existencia and t.fuera %} · sin incluir {{ monto(t.fuera) }} de existencias negativas{% endif %}{% if t.sin_costo %} · {{ t.sin_costo }} producto{{ 's' if t.sin_costo != 1 }} sin costo en el catálogo (se usa el monto del reporte de inventario){% endif %}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Productos</div><div class="valor">{{ "{:,}".format(t.productos) }}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Unidades</div><div class="valor">{{ cant(t.unidades) }}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Bodegas</div><div class="valor">{{ t.bodegas }}</div></div></div>
