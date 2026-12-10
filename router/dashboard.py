@@ -427,14 +427,19 @@ BODEGAS_NO_DISPONIBLES = ("NHE", "CONSUMO", "EJERCITO")
 
 
 def inventario_valor():
-    """Valor del inventario al costo (Monto Final de existencias por bodega) y lo que está en bodegas que no se venden."""
-    cond = " OR ".join(f"UPPER(Bodega) LIKE '%%{b}%%'" for b in BODEGAS_NO_DISPONIBLES)
+    """Valor del inventario al costo y lo que está en bodegas que no se venden. Igual que Existencias y costo por bodega:
+    existencia positiva × Costo Promedio del catálogo (C$); el Monto Final del reporte de inventario solo si no hay costo promedio
+    (por bodega arrastra diferencias de costo de los traslados)."""
+    cond = " OR ".join(f"UPPER(e.Bodega) LIKE '%%{b}%%'" for b in BODEGAS_NO_DISPONIBLES)
+    valor = "(CASE WHEN p.`Costo Promedio` > 0 THEN e.Cant_Final * p.`Costo Promedio` ELSE e.`Monto Final` END)"
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(f"""
-        SELECT COALESCE(SUM(`Monto Final`), 0), COALESCE(SUM(CASE WHEN {cond} THEN `Monto Final` END), 0),
-               COUNT(DISTINCT CASE WHEN Cant_Final > 0 THEN Codigo_producto END)
-        FROM existencias_bodega
+        SELECT COALESCE(SUM({valor}), 0), COALESCE(SUM(CASE WHEN {cond} THEN {valor} END), 0), COUNT(DISTINCT e.Codigo_producto)
+        FROM existencias_bodega e
+        LEFT JOIN (SELECT `Codigo Producto`, MAX(`Costo Promedio`) AS `Costo Promedio` FROM catalogo_productos GROUP BY `Codigo Producto`) p
+               ON p.`Codigo Producto` = e.Codigo_producto
+        WHERE e.Cant_Final > 0
     """)
     total, no_disp, productos = cursor.fetchone()
     cursor.close()
