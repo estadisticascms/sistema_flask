@@ -554,6 +554,7 @@ def excel_conteo():
         ws.cell(row=n, column=1, value="No hay productos con esos filtros.")
 
     hoja_indice(wb, ws, f, indice, len(filas), sum(x["existencia"] for x in filas))
+    hoja_indice(wb, ws, f, indice, len(filas), sum(x["existencia"] for x in filas), menor_a_mayor=True)
 
     # Impresión: horizontal, a lo ancho de una hoja, encabezado repetido y número de página
     ws.freeze_panes = ws.cell(row=enc + 1, column=1)
@@ -577,11 +578,26 @@ def excel_conteo():
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-def hoja_indice(wb, ws, f, indice, articulos, existencia):
-    """Primera hoja: familia, subfamilia, artículos y existencias, con vínculo a la sección del conteo."""
-    hi = wb.create_sheet("Índice", 0)
+def hoja_indice(wb, ws, f, indice, articulos, existencia, menor_a_mayor=False):
+    """Índice: familia, subfamilia, artículos y existencias, con vínculo a la sección del conteo.
+    Normal (primera hoja): en el orden del conteo. menor_a_mayor (segunda hoja): familias de menos a más artículos y, dentro de
+    cada una, sus subfamilias también de menos a más (empate: menos existencias primero), para planear el conteo."""
+    if menor_a_mayor:
+        familias = []
+        for fam, sub, items, exist, fila in indice:
+            if sub is None:
+                familias.append([(fam, None, items, exist, fila), []])
+            else:
+                familias[-1][1].append((fam, sub, items, exist, fila))
+        familias.sort(key=lambda g: (g[0][2], g[0][3], g[0][0].upper()))
+        indice = []
+        for cabeza, subs in familias:
+            indice.append(cabeza)
+            indice += sorted(subs, key=lambda e: (e[2], e[3], e[1].upper()))
+    hi = wb.create_sheet("Índice menor a mayor" if menor_a_mayor else "Índice", 1 if menor_a_mayor else 0)
     wb.active = 0
-    hi["A1"] = "Grupo Comersa · Índice del inventario por familia y subfamilia"
+    hi["A1"] = ("Grupo Comersa · Índice de menor a mayor (familias y subfamilias por número de ítems)" if menor_a_mayor
+                else "Grupo Comersa · Índice del inventario por familia y subfamilia")
     hi["A1"].font = Font(bold=True, size=13, color=VERDE)
     hi["A2"] = f"{descripcion_filtros(f)} · Existencias del sistema al {datetime.now():%d/%m/%Y %H:%M}. Clic en el nombre para ir a su sección del conteo."
     hi["A2"].font = Font(italic=True, size=9, color="52514E")
