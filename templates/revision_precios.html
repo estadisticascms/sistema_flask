@@ -49,7 +49,7 @@
         (precio − costo) ÷ precio. Precios del catálogo en U$ × TC {{ f.tc }}.</div>
     </div>
     <a class="btn btn-verde btn-sm" href="{{ url_for('revision_precios.descargar_excel', **params) }}">
-      <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel (2 hojas)</a>
+      <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel · {{ vistas[f.vista]|lower }}</a>
   </div>
 
   {# ---------- Criterios ---------- #}
@@ -98,13 +98,14 @@
     {% for k, v in vistas.items() %}
     <li class="nav-item"><a class="nav-link {{ 'active' if k == f.vista }}" {% if k == f.vista %}aria-current="page"{% endif %}
        href="{{ url_for('revision_precios.reporte', vista=k, **base) }}">
-      <i class="bi {{ 'bi-arrow-down-circle' if k == 'bajo' else 'bi-moon-stars' }}" aria-hidden="true"></i> {{ v }}
+      <i class="bi {{ {'bajo': 'bi-arrow-down-circle', 'alto': 'bi-moon-stars', 'todos': 'bi-list-ul'}[k] }}" aria-hidden="true"></i> {{ v }}
       <span class="badge rounded-pill ms-1">{{ "{:,}".format(d[k]|length) }}</span></a></li>
     {% endfor %}
   </ul>
   <div class="small text-muted mb-2">
     {% if f.vista == 'bajo' %}Ordenado del margen más bajo al más alto. <strong>{{ ref }} mínimo</strong> = precio para llegar a {{ f.margen_bajo|round(1) }}% de margen con el último costo.
-    {% else %}Sin ventas desde el {{ d.corte.strftime('%d/%m/%Y') }} o antes. Ordenado del margen más alto al más bajo: son los que tienen más espacio para rebajar.{% endif %}
+    {% elif f.vista == 'alto' %}Sin ventas desde el {{ d.corte.strftime('%d/%m/%Y') }} o antes. Ordenado del margen más alto al más bajo: son los que tienen más espacio para rebajar.
+    {% else %}Todos los productos con existencia: primero los que nunca se vendieron, luego los de lento movimiento (sin venta en {{ f.meses }} meses) y al final los que se vendieron; cada grupo de mayor a menor valor.{% endif %}
     {% if dudosos %}<span class="chip gris ms-1"><i class="bi bi-question-circle" aria-hidden="true"></i> {{ "{:,}".format(dudosos) }} con margen fuera de −100% a 95%</span>: posible error de costo o precio en el catálogo; van al final.{% endif %}
   </div>
 
@@ -152,6 +153,7 @@
             <div class="meta">{{ hace(x.meses_ingreso) }}</div>
             {% else %}<span class="text-muted">sin compras desde 2021</span>{% endif %}</td>
           <td class="small">{% if x.ultima_venta %}{{ x.ultima_venta.strftime('%d/%m/%Y') }}<div class="meta">{{ hace(x.meses_sin_venta) }}</div>
+            {% if x.estado == 'lento' %}<span class="chip ambar">Lento</span>{% endif %}
             {% else %}<span class="chip rojo"><i class="bi bi-slash-circle" aria-hidden="true"></i> Sin venta</span><div class="meta">desde 2021</div>{% endif %}</td>
         </tr>
         {% else %}
@@ -164,7 +166,8 @@
 
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 mb-4">
     <div class="small text-muted">{% if total %}Mostrando {{ "{:,}".format(desde + 1) }}–{{ "{:,}".format(desde + filas|length) }} de {{ "{:,}".format(total) }}. {% endif %}
-      Margen real = lo facturado en los últimos {{ f.meses }} meses (con descuentos, sin IVA) contra su costo. El Excel incluye las dos listas completas.</div>
+      Margen real = lo facturado en los últimos {{ f.meses }} meses (con descuentos, sin IVA) contra su costo.
+      El Excel trae la lista de esta pestaña completa, agrupada en sin venta, lento movimiento y vendidos, con el margen de Precio 1.</div>
     {% if paginas > 1 %}
     <nav aria-label="Páginas"><ul class="pagination pagination-sm mb-0">
       {% set ini = [1, pagina - 2]|max %}{% set fin_p = [paginas, pagina + 2]|min %}

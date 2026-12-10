@@ -1,7 +1,10 @@
 """Revisión de precios de productos con existencia:
 - Margen bajo: el precio de referencia deja un margen sobre la venta igual o menor al umbral (30%).
 - Sin movimiento con margen alto: no se venden desde hace N meses y su margen supera el umbral (50%),
-  candidatos a rebajar el precio."""
+  candidatos a rebajar el precio.
+- Todos: todos los productos con existencia.
+El Excel trae la vista elegida agrupada en: 1) nunca vendidos, 2) lento movimiento (sin venta en los últimos N meses) y
+3) vendidos en el período, con el margen contra el último costo usando Precio 1."""
 import io
 from datetime import datetime, timedelta
 
@@ -18,7 +21,10 @@ from router.productos_sin_movimiento import DIAS_MES, MESES_SIN_VENTA, PRECIOS, 
 
 revision_precios_bp = Blueprint("revision_precios", __name__)
 
-VISTAS = {"bajo": "Margen bajo", "alto": "Sin movimiento con margen alto"}
+VISTAS = {"bajo": "Margen bajo", "alto": "Sin movimiento con margen alto", "todos": "Todos los productos"}
+ESTADOS = {"sin_venta": ("Sin venta", "1. PRODUCTOS SIN VENTA (nunca vendidos)"),
+           "lento": ("Lento", "2. CON EXISTENCIA Y LENTO MOVIMIENTO (sin venta en los últimos {meses} meses)"),
+           "vendido": ("Se vende", "3. PRODUCTOS VENDIDOS (con venta en los últimos {meses} meses)")}
 VERDE, NARANJA = "027266", "FE6412"
 POR_PAGINA = 200
 # Márgenes fuera de este rango casi siempre son un error de costo o precio en el catálogo
@@ -78,7 +84,8 @@ def calcular(f):
             params += [f"%{palabra}%"] * 3
         cursor.execute(f"""
             SELECT /*+ NO_INDEX(c) */ p.`Codigo Producto`, p.Nombre, p.`Numero Parte`, p.Marca, p.Moneda,
-                   p.`Costo Promedio`, p.`Ultimo Costo`, p.`Precio 1`, p.`Precio 2`, p.`Precio 3`, p.`Precio 4`, c.familia
+                   p.`Costo Promedio`, p.`Ultimo Costo`, p.`Precio 1`, p.`Precio 2`, p.`Precio 3`, p.`Precio 4`, c.familia,
+                   p.Equivalencias
             FROM catalogo_productos p LEFT JOIN clase_prod c ON c.codigo = p.`Codigo Producto`
             WHERE {' AND '.join(where)}
         """, params)
@@ -102,9 +109,9 @@ def calcular(f):
         cursor.close()
         conn.close()
 
-    bajo, alto, sin_datos = [], [], 0
+    bajo, alto, todos, sin_datos = [], [], [], 0
     ref = f["precio"] - 1
-    for cod, nombre, parte, marca, moneda, costo_prom, ultimo_costo, p1, p2, p3, p4, familia in catalogo:
+    for cod, nombre, parte, marca, moneda, costo_prom, ultimo_costo, p1, p2, p3, p4, familia, equivalencias in catalogo:
         costo_prom, ultimo_costo = float(costo_prom or 0), float(ultimo_costo or 0)
         costo = ultimo_costo or costo_prom
         factor = f["tc"] if (moneda or "U$") != "C$" else 1.0
@@ -114,9 +121,6 @@ def calcular(f):
             precios.append({"nombre": nombre_precio, "usd": float(p or 0) if factor != 1 else None, "cs": cs,
                             "margen": margen(cs, costo) if cs > 0 and costo > 0 else None})
         m = precios[ref]["margen"]
-        if m is None:   # sin costo o sin precio de referencia: no se puede revisar el margen
-            sin_datos += 1
-            continue
         uv = ultima_venta.get(cod)
         ing = ingresos.get(cod)
         unidades, venta, costo_venta = ventas.get(cod, (0.0, 0.0, 0.0))
@@ -127,11 +131,18 @@ def calcular(f):
              "unidades": unidades, "venta": venta,
              "precio_real": venta / unidades if unidades > 0 else None,
              "margen_real": (venta - costo_venta) / venta if venta > 0 else None,
-             "factor": factor, "dudoso": not (DUDOSO_MIN <= m <= DUDOSO_MAX),
+             "factor": factor, "dudoso": m is not None and not (DUDOSO_MIN <= m <= DUDOSO_MAX),
+             "equivalencias": " ".join((equivalencias or "").split()),
              "ultimo_ingreso": ing["fecha"] if ing else None, "cantidad_ingreso": ing["cantidad"] if ing else None,
              "costo_ingreso": ing["monto"] / ing["cantidad"] if ing and ing["cantidad"] else None,
              "meses_ingreso": (fin - ing["fecha"]).days / DIAS_MES if ing else None}
         sin_movimiento = uv is None or uv <= corte
+        # Estado para agrupar: nunca vendido, lento (vendido antes pero no en el período) o vendido en el período
+        x["estado"] = "vendido" if unidades > 0 or not sin_movimiento else ("sin_venta" if uv is None else "lento")
+        todos.append(x)
+        if m is None:   # sin costo o sin precio de referencia: no se puede revisar el margen
+            sin_datos += 1
+            continue
         if m <= f["margen_bajo"] / 100:
             # Precio de referencia que daría el margen mínimo: costo / (1 − margen)
             objetivo = f["margen_bajo"] / 100
@@ -143,7 +154,9 @@ def calcular(f):
     # Los posibles errores de catálogo van al final para no tapar los casos reales
     bajo.sort(key=lambda x: (x["dudoso"], x["margen"], -x["unidades"]))
     alto.sort(key=lambda x: (x["dudoso"], -x["margen"], -x["valor"]))
-    return {"bajo": bajo, "alto": alto, "sin_datos": sin_datos, "fin": fin, "corte": corte}
+    orden_estado = list(ESTADOS)
+    todos.sort(key=lambda x: (orden_estado.index(x["estado"]), -x["valor"]))
+    return {"bajo": bajo, "alto": alto, "todos": todos, "sin_datos": sin_datos, "fin": fin, "corte": corte}
 
 
 @revision_precios_bp.route("/revision_precios")
@@ -159,7 +172,7 @@ def reporte():
         pagina = 1
     bajo = d["bajo"]
     return render_template(
-        "revision_precios.html", f=f, d=d, vistas=VISTAS, precios=PRECIOS, opciones_meses=MESES_SIN_VENTA,
+        "revision_precios.html", f=f, d=d, vistas=VISTAS, estados=ESTADOS, precios=PRECIOS, opciones_meses=MESES_SIN_VENTA,
         marcas=lista_marcas(), filas=filas[(pagina - 1) * POR_PAGINA: pagina * POR_PAGINA], total=len(filas),
         pagina=pagina, paginas=paginas, desde=(pagina - 1) * POR_PAGINA,
         negativos=sum(1 for x in bajo if x["margen"] < 0),
@@ -169,79 +182,96 @@ def reporte():
 
 
 def hoja(ws, f, d, vista):
-    bajo = vista == "bajo"
-    ref = PRECIOS[f["precio"] - 1]
-    if bajo:
-        ws["A1"] = f"Productos con margen igual o menor a {f['margen_bajo']:g}% ({ref})"
-    else:
-        ws["A1"] = f"Productos sin ventas en {f['meses']} meses o más con margen mayor a {f['margen_alto']:g}% ({ref})"
+    """Una hoja con los productos de la vista, agrupados por estado de venta; margen contra el último costo con Precio 1."""
+    filas = d[vista]
+    desde = d["corte"] + timedelta(days=1)
+    titulos = {"bajo": f"Productos con margen igual o menor a {f['margen_bajo']:g}% ({PRECIOS[f['precio'] - 1]})",
+               "alto": f"Productos sin ventas en {f['meses']} meses o más con margen mayor a {f['margen_alto']:g}% ({PRECIOS[f['precio'] - 1]})",
+               "todos": "Revisión de precios · todos los productos con existencia"}
+    filtros = " · ".join(t for t in (f"Marca: {f['marca']}" if f["marca"] else "", f"Búsqueda: {f['q']}" if f["q"] else "") if t)
+    ws["A1"] = titulos[vista]
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
-    ws["A2"] = (f"Margen = (precio − último costo) / precio · Precios del catálogo en U$ × TC (celda B3) · "
-                f"Ventas del {d['corte'] + timedelta(days=1):%d/%m/%Y} al {d['fin']:%d/%m/%Y} · Generado {datetime.now():%d/%m/%Y %H:%M}")
+    ws["A2"] = (f"Margen Precio 1 = (Precio 1 − último costo) ÷ Precio 1 · Precio 1 en U$ × TC {f['tc']:g} · "
+                f"Costo total existencia = existencia × costo promedio{' · ' + filtros if filtros else ''} · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
-    ws["A3"], ws["B3"] = "Tipo de cambio", f["tc"]
-    ws["A3"].font = Font(bold=True)
+    ws["A3"] = f"* Venta período: unidades vendidas del {desde:%d/%m/%Y} al {d['fin']:%d/%m/%Y} (últimos {f['meses']} meses), sin facturas anuladas."
+    ws["A3"].font = Font(size=9, italic=True, color="52514E")
 
-    columnas = [("Código", 11), ("Nº parte", 20), ("Descripción", 36), ("Marca", 14), ("Familia", 20),
-                ("Existencia", 10), ("Costo promedio C$", 13), ("Último costo C$", 13), ("Valor inventario C$", 15)]
-    for p in PRECIOS:
-        columnas += [(f"{p} U$", 10), (f"{p} C$", 11), (f"Margen {p}", 10)]
-    if bajo:
-        columnas += [(f"{ref} mínimo U$ ({f['margen_bajo']:g}%)", 13), (f"{ref} mínimo C$ ({f['margen_bajo']:g}%)", 13)]
-    if bajo:
-        columnas += [(f"Unid. vendidas {f['meses']}m", 10), ("Precio promedio facturado C$", 13), ("Margen real", 10)]
-    columnas += [("Último ingreso", 12), ("Cant. último ingreso", 10), ("Costo unit. último ingreso C$", 13),
-                 ("Última venta", 12), ("Meses sin venta", 10), ("Observación", 22)]
-    ft = 5
+    columnas = [("Nº", 5), ("Nº parte", 18), ("Descripción", 34), ("Equivalencias", 30), ("Estado", 11), ("Fecha ingreso", 12),
+                ("Cant. ingreso", 10), ("Existencia", 11), ("Venta período (unid.)*", 11), ("Última venta", 12),
+                ("Costo total existencia C$", 15), ("Último costo C$", 13), ("Precio 1 C$", 13), ("Margen Precio 1", 11)]
+    ft = 4
     for i, (nombre, ancho) in enumerate(columnas, start=1):
         c = ws.cell(row=ft, column=i, value=nombre)
         c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor=NARANJA if nombre.startswith(f"Margen {ref}") or "mínimo" in nombre else VERDE)
+        c.fill = PatternFill("solid", fgColor=NARANJA if nombre in ("Venta período (unid.)*", "Margen Precio 1") else VERDE)
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.row_dimensions[ft].height = 45
+    centro = Alignment(horizontal="center", vertical="center")
+    arriba = Alignment(vertical="center", wrap_text=True)
+    gris, verde_claro = PatternFill("solid", fgColor="F3F2EF"), PatternFill("solid", fgColor="E9F4F2")
+    rojo = Font(color="B42318", bold=True)
 
-    filas = d[vista]
-    for n, x in enumerate(filas, start=ft + 1):
-        valores = [x["codigo"], x["numero_parte"], x["nombre"], x["marca"], x["familia"], x["existencia"],
-                   round(x["costo_promedio"], 4), round(x["ultimo_costo"], 4), round(x["valor"], 2)]
-        for col, v in enumerate(valores, start=1):
-            ws.cell(row=n, column=col, value=v)
-        for col in (7, 8, 9):
-            ws.cell(row=n, column=col).number_format = "#,##0.00"
-        costo = f"IF(H{n}>0,H{n},G{n})"
-        col = len(valores) + 1
-        for p in x["precios"]:
-            usd, cs = get_column_letter(col), get_column_letter(col + 1)
-            if p["usd"] is not None:
-                ws.cell(row=n, column=col, value=round(p["usd"], 4)).number_format = "#,##0.00"
-                ws.cell(row=n, column=col + 1, value=f"={usd}{n}*$B$3")
-            else:
-                ws.cell(row=n, column=col + 1, value=round(p["cs"], 2))
-            ws.cell(row=n, column=col + 1).number_format = "#,##0.00"
-            c = ws.cell(row=n, column=col + 2, value=f'=IF({cs}{n}>0,({cs}{n}-{costo})/{cs}{n},"")')
-            c.number_format = "0.0%"
-            if p is x["precio_ref"]:
-                c.font = Font(bold=True)
-            col += 3
-        if bajo:
-            objetivo = f["margen_bajo"] / 100
-            minimo_cs = f"{costo}/(1-{objetivo})" if objetivo < 1 else '""'
-            ws.cell(row=n, column=col + 1, value=f"={minimo_cs}").number_format = "#,##0.00"
-            ws.cell(row=n, column=col, value=f"={get_column_letter(col + 1)}{n}/$B$3" if x["factor"] != 1
-                    else None).number_format = "#,##0.00"
-            col += 2
-        reales = ((x["unidades"], "#,##0"), (round(x["precio_real"], 2) if x["precio_real"] else None, "#,##0.00"),
-                  (x["margen_real"], "0.0%")) if bajo else ()
-        ingreso = ((x["ultimo_ingreso"], "dd/mm/yyyy"), (x["cantidad_ingreso"], "#,##0"),
-                   (round(x["costo_ingreso"], 4) if x["costo_ingreso"] is not None else None, "#,##0.00"))
-        for v, fmt in reales + ingreso + ((x["ultima_venta"], "dd/mm/yyyy"),
-                       (round(x["meses_sin_venta"], 1) if x["meses_sin_venta"] is not None else "Sin venta", "0.0"),
-                       ("Revisar costo/precio" if x["dudoso"] else None, "General")):
-            ws.cell(row=n, column=col, value=v).number_format = fmt
-            col += 1
+    n, subtotales = ft + 1, []
+    for estado, (etiqueta, titulo) in ESTADOS.items():
+        grupo = [x for x in filas if x["estado"] == estado]
+        if not grupo:
+            continue
+        grupo.sort(key=lambda x: -x["valor"])
+        c = ws.cell(row=n, column=1, value=f"{titulo.format(meses=f['meses'])} · {len(grupo):,} productos")
+        c.font = Font(bold=True, size=12, color=VERDE)
+        for col in range(1, len(columnas) + 1):
+            ws.cell(row=n, column=col).fill = verde_claro
+        n += 1
+        ini = n
+        for i, x in enumerate(grupo, start=1):
+            p1 = x["precios"][0]["cs"]
+            valores = [i, x["numero_parte"], x["nombre"], x["equivalencias"] or None, etiqueta, x["ultimo_ingreso"],
+                       x["cantidad_ingreso"], x["existencia"], x["unidades"], x["ultima_venta"] or "Sin venta",
+                       round(x["valor"], 2), round(x["costo"], 4) if x["costo"] else None, round(p1, 2) if p1 else None,
+                       f'=IF(AND(M{n}>0,L{n}>0),(M{n}-L{n})/M{n},"")']
+            for col, v in enumerate(valores, start=1):
+                c = ws.cell(row=n, column=col, value=v)
+                if c.data_type == "f" and col != 14:   # texto que empieza con "=" no es fórmula
+                    c.data_type = "s"
+            for col in (1, 5, 6, 7, 8, 9, 10):
+                ws.cell(row=n, column=col).alignment = centro
+            for col in (3, 4):
+                ws.cell(row=n, column=col).alignment = arriba
+            ws.cell(row=n, column=4).font = Font(size=9)
+            ws.cell(row=n, column=6).number_format = ws.cell(row=n, column=10).number_format = "dd/mm/yyyy"
+            for col in (7, 8, 9):
+                ws.cell(row=n, column=col).number_format = "#,##0.##"
+            for col in (11, 12, 13):
+                ws.cell(row=n, column=col).number_format = "#,##0.00"
+            ws.cell(row=n, column=14).number_format = "0.0%"
+            if x["precios"][0]["margen"] is not None and x["precios"][0]["margen"] < 0:
+                ws.cell(row=n, column=14).font = rojo
+            n += 1
+        ws.cell(row=n, column=3, value=f"Subtotal {etiqueta.lower()}")
+        for col in (8, 9, 11):
+            letra = get_column_letter(col)
+            ws.cell(row=n, column=col, value=f"=SUM({letra}{ini}:{letra}{n - 1})").number_format = "#,##0.00" if col == 11 else "#,##0.##"
+        for col in range(1, len(columnas) + 1):
+            ws.cell(row=n, column=col).font = Font(bold=True)
+            ws.cell(row=n, column=col).fill = gris
+        subtotales.append(n)
+        n += 2
+    if subtotales:
+        ws.cell(row=n, column=3, value=f"TOTAL · {len(filas):,} productos")
+        for col in (8, 9, 11):
+            letra = get_column_letter(col)
+            ws.cell(row=n, column=col, value="=" + "+".join(f"{letra}{s}" for s in subtotales)).number_format = "#,##0.00" if col == 11 else "#,##0.##"
+        for col in range(1, len(columnas) + 1):
+            ws.cell(row=n, column=col).font = Font(bold=True, size=12, color=NARANJA)
+    else:
+        ws.cell(row=n, column=1, value="No hay productos con estos criterios.")
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
-    ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(filas), 1)}"
+    ws.print_title_rows = f"{ft}:{ft}"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
 
 
 @revision_precios_bp.route("/revision_precios/excel")
@@ -250,14 +280,12 @@ def descargar_excel():
     f = leer_filtros(request.args)
     d = calcular(f)
     wb = Workbook()
-    hoja(wb.active, f, d, "bajo")
-    wb.active.title = f"Margen hasta {f['margen_bajo']:g}%"
-    hoja(wb.create_sheet(f"Sin mov. margen > {f['margen_alto']:g}%"), f, d, "alto")
-    if f["vista"] == "alto":
-        wb.active = 1
+    hoja(wb.active, f, d, f["vista"])
+    wb.active.title = {"bajo": f"Margen hasta {f['margen_bajo']:g}%", "alto": f"Sin mov. margen > {f['margen_alto']:g}%",
+                       "todos": "Todos los productos"}[f["vista"]]
     salida = io.BytesIO()
     wb.save(salida)
     salida.seek(0)
-    nombre = f"revision_precios_{f['marca'].replace(' ', '_') + '_' if f['marca'] else ''}{datetime.now():%Y-%m-%d}.xlsx"
+    nombre = f"revision_precios_{f['vista']}_{f['marca'].replace(' ', '_') + '_' if f['marca'] else ''}{datetime.now():%Y-%m-%d}.xlsx"
     return send_file(salida, as_attachment=True, download_name=nombre,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
