@@ -15,6 +15,7 @@
                        border-bottom: 1px solid var(--grid); padding: .45rem; white-space: nowrap; vertical-align: bottom; }
   .tabla-rp td { padding: .4rem .45rem; border-bottom: 1px solid var(--grid); color: var(--ink); vertical-align: middle; }
   .tabla-rp tbody tr:hover td { background: #faf9f6; }
+  .tabla-rp tbody tr.viejo td { background: #efede7; }
   .tabla-rp .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tabla-rp .ref { background: #fff7f2; }
   .tabla-rp thead th.ref { background: #ffe9dc; color: #9a3412; }
@@ -128,7 +129,7 @@
   <div class="small text-muted mb-2">
     {% if f.vista == 'bajo' %}Ordenado del margen más bajo al más alto. <strong>{{ ref }} mínimo</strong> = precio para llegar a {{ f.margen_bajo|round(1) }}% de margen con el último costo.
     {% elif f.vista == 'alto' %}Sin ventas desde el {{ d.corte.strftime('%d/%m/%Y') }} o antes. Ordenado del margen más alto al más bajo: son los que tienen más espacio para rebajar.
-    {% else %}Todos los productos {{ 'con y sin existencia' if f.con_cero else 'con existencia' }}: primero los que nunca se vendieron, luego los de lento movimiento (sin venta en {{ f.meses }} meses) y al final los que se vendieron; cada grupo de mayor a menor valor.{% endif %}
+    {% else %}Todos los productos {{ 'con y sin existencia' if f.con_cero else 'con existencia' }}: primero los que nunca se vendieron, luego los de lento movimiento (sin venta en {{ f.meses }} meses) y al final los que se vendieron; cada grupo ordenado por descripción. Sombreados: última compra hace más de {{ meses_viejo }} meses o sin compras registradas.{% endif %}
     {% if dudosos %}<span class="chip gris ms-1"><i class="bi bi-question-circle" aria-hidden="true"></i> {{ "{:,}".format(dudosos) }} con margen fuera de −100% a 95%</span>: posible error de costo o precio en el catálogo; van al final.{% endif %}
   </div>
 
@@ -149,7 +150,7 @@
       </tr></thead>
       <tbody>
         {% for x in filas %}
-        <tr>
+        <tr class="{{ 'viejo' if f.vista == 'todos' and ingreso_viejo(x) }}">
           <td class="meta">{{ desde + loop.index }}</td>
           <td class="prod"><div class="desc">{{ x.nombre }}</div>
             <div class="meta"><strong>{{ x.numero_parte }}</strong> · {{ x.codigo }}{% if x.familia %} · {{ x.familia }}{% endif %}</div>

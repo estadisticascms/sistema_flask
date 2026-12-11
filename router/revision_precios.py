@@ -32,6 +32,16 @@ POR_PAGINA = 200
 # Márgenes fuera de este rango casi siempre son un error de costo o precio en el catálogo
 # (costo por caja y precio por unidad, costo en otra moneda, precio sin actualizar...)
 DUDOSO_MIN, DUDOSO_MAX = -1.0, 0.95
+MESES_INGRESO_VIEJO = 6   # se sombrean los productos cuya última compra fue hace más de esto (o que no tienen compras)
+SOMBRA_VIEJO = "E4E1D8"
+
+
+def ingreso_viejo(x):
+    return x["meses_ingreso"] is None or x["meses_ingreso"] > MESES_INGRESO_VIEJO
+
+
+def por_descripcion(x):
+    return (" ".join((x["nombre"] or "").upper().split()), x["numero_parte"] or "", x["codigo"])
 
 
 def numero(valor, defecto, minimo, maximo):
@@ -171,7 +181,7 @@ def calcular(f):
     bajo.sort(key=lambda x: (x["dudoso"], x["margen"], -x["unidades"]))
     alto.sort(key=lambda x: (x["dudoso"], -x["margen"], -x["valor"]))
     orden_estado = list(ESTADOS)
-    todos.sort(key=lambda x: (orden_estado.index(x["estado"]), -x["valor"]))
+    todos.sort(key=lambda x: (orden_estado.index(x["estado"]), por_descripcion(x)))
     return {"bajo": bajo, "alto": alto, "todos": todos, "sin_datos": sin_datos, "fin": fin, "corte": corte}
 
 
@@ -194,7 +204,8 @@ def reporte():
         pagina=pagina, paginas=paginas, desde=(pagina - 1) * POR_PAGINA,
         negativos=sum(1 for x in bajo if x["margen"] < 0),
         bajo_con_venta=sum(1 for x in bajo if x["unidades"] > 0),
-        dudosos=sum(1 for x in filas if x["dudoso"]), estados_lista=estados_lista,
+        dudosos=sum(1 for x in filas if x["dudoso"]), estados_lista=estados_lista, meses_viejo=MESES_INGRESO_VIEJO,
+        ingreso_viejo=ingreso_viejo,
         valor_alto=sum(x["valor"] for x in d["alto"]))
 
 
@@ -211,7 +222,8 @@ def hoja(ws, f, d, vista):
     ws["A2"] = (f"Margen Precio 1 = (Precio 1 − último costo) ÷ Precio 1 · Precio 1 en U$ × TC {f['tc']:g} · "
                 f"Costo total existencia = existencia × costo promedio{' · incluye productos con existencia 0 o negativa' if f['con_cero'] else ''}{' · ' + filtros if filtros else ''} · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
-    ws["A3"] = f"* Venta período: unidades vendidas del {desde:%d/%m/%Y} al {d['fin']:%d/%m/%Y} (últimos {f['meses']} meses), sin facturas anuladas."
+    ws["A3"] = (f"* Venta período: unidades vendidas del {desde:%d/%m/%Y} al {d['fin']:%d/%m/%Y} (últimos {f['meses']} meses), sin facturas anuladas. "
+                f"Filas sombreadas: última compra hace más de {MESES_INGRESO_VIEJO} meses o sin compras registradas. Cada grupo va ordenado por descripción.")
     ws["A3"].font = Font(size=9, italic=True, color="52514E")
 
     columnas = [("Nº", 5), ("Nº parte", 18), ("Descripción", 34), ("Equivalencias", 30), ("Estado", 11), ("Fecha ingreso", 12),
@@ -229,13 +241,14 @@ def hoja(ws, f, d, vista):
     arriba = Alignment(vertical="center", wrap_text=True)
     gris, verde_claro = PatternFill("solid", fgColor="F3F2EF"), PatternFill("solid", fgColor="E9F4F2")
     rojo = Font(color="B42318", bold=True)
+    sombra = PatternFill("solid", fgColor=SOMBRA_VIEJO)
 
     n, subtotales = ft + 1, []
     for estado, (etiqueta, titulo) in ESTADOS.items():
         grupo = [x for x in filas if x["estado"] == estado]
         if not grupo:
             continue
-        grupo.sort(key=lambda x: -x["valor"])
+        grupo.sort(key=por_descripcion)
         c = ws.cell(row=n, column=1, value=f"{titulo.format(meses=f['meses'])} · {len(grupo):,} productos")
         c.font = Font(bold=True, size=12, color=VERDE)
         for col in range(1, len(columnas) + 1):
@@ -263,6 +276,9 @@ def hoja(ws, f, d, vista):
             for col in (11, 12, 13):
                 ws.cell(row=n, column=col).number_format = "#,##0.00"
             ws.cell(row=n, column=14).number_format = "0.0%"
+            if ingreso_viejo(x):
+                for col in range(1, len(columnas) + 1):
+                    ws.cell(row=n, column=col).fill = sombra
             if x["precios"][0]["margen"] is not None and x["precios"][0]["margen"] < 0:
                 ws.cell(row=n, column=14).font = rojo
             n += 1
