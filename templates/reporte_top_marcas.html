@@ -35,16 +35,22 @@
   .tm .btn:focus-visible, .tm a:focus-visible, .tm .nav-link:focus-visible, .tabla-tm tr.grupo:focus-visible { outline: 3px solid var(--contado); outline-offset: 2px; box-shadow: none; }
   .principal { font-size: .76rem; }
   .graf { position: relative; height: 420px; }
+  .caja-marcas { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; height: auto; min-height: 32px; padding: 2px 4px; cursor: text; }
+  .caja-marcas input { border: 0; outline: 0; flex: 1; min-width: 120px; font-size: .82rem; padding: 2px; background: transparent; }
+  .chip-marca { display: inline-flex; align-items: center; gap: 2px; background: #e3f3f1; color: var(--credito); font-weight: 600;
+                border-radius: 10px; padding: 0 4px 0 8px; font-size: .76rem; white-space: nowrap; }
+  .chip-marca .quitar { border: 0; background: none; color: var(--credito); font-size: 1rem; line-height: 1; padding: 0 3px; cursor: pointer; }
+  .chip-marca .quitar:hover, .chip-marca .quitar:focus-visible { color: #b42318; outline: 2px solid var(--contado); border-radius: 4px; }
 </style>
 
-{% set params = {'fecha_inicio': f.fecha_inicio, 'fecha_fin': f.fecha_fin, 'marca': f.marca, 'vendedor': f.vendedor} %}
+{% set params = {'fecha_inicio': f.fecha_inicio, 'fecha_fin': f.fecha_fin, 'marca': f.marcas, 'vendedor': f.vendedor} %}
 {% set t = totales %}
 <div class="dash tm container-fluid px-3 mt-2 mb-4">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
     <div>
       <h4 class="mb-0"><i class="bi bi-award-fill" aria-hidden="true"></i> Ventas por marca</h4>
       <div class="text-muted small">Período {{ f.fecha_inicio }} → {{ f.fecha_fin }} · ventas sin IVA, con descuento, sin facturas anuladas
-        {% if f.marca %} · marca <strong>{{ f.marca }}</strong>{% endif %}{% if f.vendedor %} · vendedor <strong>{{ f.vendedor }}</strong>{% endif %}</div>
+        {% if f.marcas %} · marca{{ 's' if f.marcas|length > 1 }} <strong>{{ f.marca }}</strong>{% endif %}{% if f.vendedor %} · vendedor <strong>{{ f.vendedor }}</strong>{% endif %}</div>
     </div>
     <a class="btn btn-verde btn-sm" href="{{ url_for('top_marcas.excel_top_marcas', **params) }}">
       <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>
@@ -56,8 +62,12 @@
         <input type="date" id="fecha_inicio" name="fecha_inicio" value="{{ f.fecha_inicio }}" class="form-control form-control-sm"></div>
       <div class="col-6 col-lg-2"><label class="form-label" for="fecha_fin">Fin</label>
         <input type="date" id="fecha_fin" name="fecha_fin" value="{{ f.fecha_fin }}" class="form-control form-control-sm"></div>
-      <div class="col-6 col-lg-3"><label class="form-label" for="marca">Marca</label>
-        <input id="marca" name="marca" list="dl-marcas" value="{{ f.marca }}" class="form-control form-control-sm" placeholder="Todas" autocomplete="off"></div>
+      <div class="col-12 col-lg-3"><label class="form-label" for="marca-nueva">Marcas <span class="text-muted">(puede elegir varias)</span></label>
+        <div class="caja-marcas form-control form-control-sm" id="caja-marcas">
+          {% for m in f.marcas %}<span class="chip-marca">{{ m }}<input type="hidden" name="marca" value="{{ m }}">
+            <button type="button" class="quitar" aria-label="Quitar marca {{ m }}">&times;</button></span>{% endfor %}
+          <input id="marca-nueva" list="dl-marcas" placeholder="{{ 'Agregar otra…' if f.marcas else 'Todas: escriba y presione Enter' }}" autocomplete="off">
+        </div></div>
       <div class="col-6 col-lg-3"><label class="form-label" for="vendedor">Vendedor</label>
         <input id="vendedor" name="vendedor" list="dl-vendedores" value="{{ f.vendedor }}" class="form-control form-control-sm" placeholder="Todos" autocomplete="off"></div>
       <input type="hidden" name="vista" id="vista" value="{{ f.vista }}">
@@ -236,6 +246,39 @@
 (() => {
   const VERDE = '#027266', NARANJA = '#FE6412', ROJO = '#b42318';
   const dinero = (n) => 'C$ ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // Varias marcas: cada una es una etiqueta con su campo oculto name="marca"
+  const caja = document.getElementById('caja-marcas'), nueva = document.getElementById('marca-nueva');
+  const elegidas = () => [...caja.querySelectorAll('input[name="marca"]')].map(i => i.value.toUpperCase());
+  function agregarMarca() {
+    const m = nueva.value.trim();
+    nueva.value = '';
+    if (!m || elegidas().includes(m.toUpperCase())) return;
+    const chip = document.createElement('span');
+    chip.className = 'chip-marca';
+    chip.append(m);
+    const oculto = Object.assign(document.createElement('input'), { type: 'hidden', name: 'marca', value: m });
+    const quitar = Object.assign(document.createElement('button'), { type: 'button', className: 'quitar', innerHTML: '&times;' });
+    quitar.setAttribute('aria-label', `Quitar marca ${m}`);
+    chip.append(oculto, quitar);
+    caja.insertBefore(chip, nueva);
+    nueva.placeholder = 'Agregar otra…';
+  }
+  nueva.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); agregarMarca(); }
+    else if (e.key === 'Backspace' && !nueva.value) caja.querySelector('.chip-marca:last-of-type')?.remove();
+  });
+  // Al elegir de la lista desplegable se agrega sola
+  nueva.addEventListener('input', e => {
+    if (e.inputType === 'insertReplacementText' || !e.inputType) {
+      if ([...document.querySelectorAll('#dl-marcas option')].some(o => o.value === nueva.value)) agregarMarca();
+    }
+  });
+  caja.addEventListener('click', e => {
+    if (e.target.classList.contains('quitar')) { e.target.closest('.chip-marca').remove(); nueva.focus(); }
+    else if (e.target === caja) nueva.focus();
+  });
+  caja.closest('form').addEventListener('submit', agregarMarca);
 
   // Pestañas: recordar la vista en el filtro y en el enlace
   document.querySelectorAll('[data-vista]').forEach(b => b.addEventListener('shown.bs.tab', () => {

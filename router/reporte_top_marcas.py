@@ -9,6 +9,7 @@ from datetime import datetime
 
 from flask import Blueprint, render_template, request, send_file
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -28,10 +29,16 @@ def limpiar_vendedor(nombre):
 
 
 def leer_filtros(args):
+    """La marca puede venir varias veces (?marca=SKF&marca=PFI): se filtra por cualquiera de ellas."""
     hoy = datetime.today()
+    marcas = []
+    for m in args.getlist("marca"):
+        m = m.strip()
+        if m and m.upper() not in (x.upper() for x in marcas):
+            marcas.append(m)
     return {"fecha_inicio": args.get("fecha_inicio") or hoy.strftime("%Y-%m-01"),
             "fecha_fin": args.get("fecha_fin") or hoy.strftime("%Y-%m-%d"),
-            "marca": (args.get("marca") or "").strip(), "vendedor": (args.get("vendedor") or "").strip(),
+            "marcas": marcas, "marca": ", ".join(marcas), "vendedor": (args.get("vendedor") or "").strip(),
             "vista": args.get("vista") if args.get("vista") in VISTAS else "marca"}
 
 
@@ -46,18 +53,24 @@ def completar(x, total_ventas):
     return x
 
 
-def obtener_top_marcas(fecha_inicio, fecha_fin, marca="", vendedor=""):
+def obtener_top_marcas(fecha_inicio, fecha_fin, marcas=(), vendedor=""):
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         filtro, params = "", [fecha_inicio, fecha_fin]
-        if marca.upper() == SIN_MARCA:
-            filtro = " AND (Marca IS NULL OR TRIM(Marca) = '' OR Marca = %s)"
-            params.append(marca)
-        elif marca:
-            # Marca exacta o la familia completa: "SKF" incluye SKF-GENA, SKF-USA…
-            filtro = " AND (Marca = %s OR Marca LIKE %s)"
-            params += [marca, marca.replace("%", "").replace("_", r"\_") + "-%"]
+        if isinstance(marcas, str):
+            marcas = [marcas] if marcas else []
+        condiciones = []
+        for marca in marcas:
+            if marca.upper() == SIN_MARCA:
+                condiciones.append("Marca IS NULL OR TRIM(Marca) = '' OR Marca = %s")
+                params.append(marca)
+            else:
+                # Marca exacta o la familia completa: "SKF" incluye SKF-GENA, SKF-USA…
+                condiciones.append("Marca = %s OR Marca LIKE %s")
+                params += [marca, marca.replace("%", "").replace("_", r"\_") + "-%"]
+        if condiciones:
+            filtro = " AND (" + " OR ".join(f"({c})" for c in condiciones) + ")"
         cursor.execute("SELECT Marca AS marca, Vendedor AS vendedor, Cliente AS cliente, SUM(`Sub-Total 2`) AS ventas, "
                        "SUM(`Cantidad Vendida`) AS unidades, SUM(`Cantidad Vendida` * `Costo Unit.`) AS costo "
                        "FROM ventas_por_producto WHERE Estatus <> 'Anulado' AND Fecha BETWEEN %s AND %s" + filtro +
@@ -158,11 +171,70 @@ def datos_grafico_vendedores(detalle, vendedores):
             "series": [x for x in series.values() if any(x["pct"])], "otros": otros_nombres}
 
 
+MARCAS_GRAFICO_EXCEL = 20
+COLORES_VENDEDORES = [VERDE, NARANJA, "257DE0", "F2A600", "6A4CE2", "EE7FAC", "EC4647"]
+GRIS_OTROS = "B8B6AE"
+
+
+def hoja_grafico_vendedores(wb, d, encabezado, escribir, fmt_c, fmt_p, borde):
+    """Tabla de ventas por marca y vendedor (los 7 que más venden + Otros) y un gráfico de barras 100% apiladas."""
+    g = datos_grafico_vendedores(d["detalle"], d["vendedores"])
+    n = min(len(g["marcas"]), MARCAS_GRAFICO_EXCEL)
+    ws = wb.create_sheet("Gráfico vendedores", 1)
+    series = g["series"]
+    cols = [("Marca", 26)] + [(x["vendedor"], 14) for x in series] + [("Total marca C$", 16)]
+    encabezado(ws, f"QUIÉN VENDE CADA MARCA: % DE LA VENTA DE LA MARCA POR VENDEDOR (las {n} marcas más vendidas)", cols)
+    ws.cell(3, 1, "Ventas en C$ por vendedor; el gráfico muestra el % de cada vendedor dentro de la marca. "
+                  + (f"«Otros»: {', '.join(g['otros'])}." if g["otros"] else "")).font = Font(italic=True, size=9, color="666666")
+    if not n:
+        return
+    for i in range(n):
+        fila = 5 + i
+        valores = [g["marcas"][i]] + [x["ventas"][i] for x in series] + [f"=SUM(B{fila}:{get_column_letter(len(series) + 1)}{fila})"]
+        escribir(ws, fila, valores, [None] + [fmt_c] * (len(series) + 1))
+    # Tabla de % debajo, para leer las cifras exactas
+    inicio_pct = 5 + n + 2
+    ws.cell(inicio_pct - 1, 1, "% de la venta de la marca").font = Font(bold=True, color=VERDE)
+    for i in range(n):
+        fila, origen = inicio_pct + i, 5 + i
+        total = f"${get_column_letter(len(series) + 2)}{origen}"
+        valores = [g["marcas"][i]] + [f"=IF({total}=0,0,{get_column_letter(j + 2)}{origen}/{total})" for j in range(len(series))]
+        escribir(ws, fila, valores, [None] + ["0.0%"] * len(series))
+
+    graf = BarChart()
+    graf.type = "bar"
+    graf.grouping = "percentStacked"
+    graf.overlap = 100
+    graf.gapWidth = 40
+    graf.title = "% de la venta de cada marca por vendedor"
+    graf.y_axis.number_format = "0%"
+    graf.y_axis.majorGridlines = None
+    graf.x_axis.scaling.orientation = "maxMin"     # la marca más vendida arriba
+    graf.y_axis.crosses = "max"                     # con el orden invertido, el eje de % queda abajo
+    graf.x_axis.delete = False
+    graf.y_axis.delete = False
+    graf.legend.position = "b"
+    graf.legend.overlay = False
+    graf.title.overlay = False
+    datos = Reference(ws, min_col=2, max_col=len(series) + 1, min_row=4, max_row=4 + n)
+    graf.add_data(datos, titles_from_data=True)
+    graf.set_categories(Reference(ws, min_col=1, min_row=5, max_row=4 + n))
+    for x, serie in zip(series, graf.series):
+        color = GRIS_OTROS if x["vendedor"] == "Otros" else COLORES_VENDEDORES[series.index(x) % len(COLORES_VENDEDORES)]
+        serie.graphicalProperties.solidFill = color
+        serie.graphicalProperties.line.solidFill = "FFFFFF"
+        serie.graphicalProperties.line.width = 19050   # 1.5 pt: separa los vendedores
+    graf.height = max(10, n * 0.8 + 5)
+    graf.width = 26
+    ws.add_chart(graf, f"{get_column_letter(len(series) + 4)}4")
+    ws.freeze_panes = "B5"
+
+
 @top_marcas_bp.route("/top_marcas", methods=["GET", "POST"])
 @requiere_acceso("top_marcas")
 def reporte_top_marcas():
     f = leer_filtros(request.form if request.method == "POST" else request.args)
-    datos = obtener_top_marcas(f["fecha_inicio"], f["fecha_fin"], f["marca"], f["vendedor"])
+    datos = obtener_top_marcas(f["fecha_inicio"], f["fecha_fin"], f["marcas"], f["vendedor"])
     return render_template("reporte_top_marcas.html", f=f, vistas=VISTAS, fecha_inicio=f["fecha_inicio"], fecha_fin=f["fecha_fin"],
                            grafico_vendedores=datos_grafico_vendedores(datos["detalle"], datos["vendedores"]), **datos)
 
@@ -172,7 +244,7 @@ def reporte_top_marcas():
 def excel_top_marcas():
     """Hojas: Marcas, Marca y vendedor, Vendedor y marca, Top 15 mayor margen, Top 15 menor margen."""
     f = leer_filtros(request.args)
-    d = obtener_top_marcas(f["fecha_inicio"], f["fecha_fin"], f["marca"], f["vendedor"])
+    d = obtener_top_marcas(f["fecha_inicio"], f["fecha_fin"], f["marcas"], f["vendedor"])
     fmt_c, fmt_n, fmt_p = '"C$" #,##0.00;[Red]-"C$" #,##0.00;"C$" -', '#,##0;[Red]-#,##0', '0.0"%";[Red]-0.0"%"'
     linea = Side(style="thin", color="BFBFBF")
     borde = Border(left=linea, right=linea, top=linea, bottom=linea)
@@ -182,7 +254,7 @@ def excel_top_marcas():
         periodo = "del {:%d/%m/%Y} al {:%d/%m/%Y}".format(*(datetime.strptime(x, "%Y-%m-%d") for x in (f["fecha_inicio"], f["fecha_fin"])))
     except ValueError:
         periodo = f"del {f['fecha_inicio']} al {f['fecha_fin']}"
-    filtros = "".join([f" · Marca: {f['marca']}" if f["marca"] else "", f" · Vendedor: {f['vendedor']}" if f["vendedor"] else ""])
+    filtros = "".join([f" · Marca{'s' if len(f['marcas']) > 1 else ''}: {f['marca']}" if f["marcas"] else "", f" · Vendedor: {f['vendedor']}" if f["vendedor"] else ""])
 
     def encabezado(ws, titulo, columnas, fila=4):
         ws.cell(1, 1, titulo).font = Font(bold=True, size=13, color=VERDE)
@@ -284,6 +356,9 @@ def excel_top_marcas():
     ws.cell(4, 9, "% de la marca (en fila del vendedor: % de la venta total)")
     ws.sheet_properties.outlinePr.summaryBelow = False
     ws.freeze_panes = "C5"
+
+    # Hoja: gráfico de quién vende cada marca (barras 100% apiladas, marcas de mayor a menor venta)
+    hoja_grafico_vendedores(wb, d, encabezado, escribir, fmt_c, fmt_p, borde)
 
     # Hojas 4 y 5: top 15 por margen
     for nombre, titulo, filas in (("Top 15 mayor margen", "TOP 15 MARCAS CON MAYOR MARGEN", d["top_mayor"]),
