@@ -129,12 +129,42 @@ def obtener_top_marcas(fecha_inicio, fecha_fin, marca="", vendedor=""):
             "lista_marcas": marcas_periodo, "lista_vendedores": vendedores_periodo}
 
 
+MAX_MARCAS_GRAFICO = 30
+VENDEDORES_CON_COLOR = 7   # el resto se junta en "Otros" (no más de 8 colores en un gráfico)
+
+
+def datos_grafico_vendedores(detalle, vendedores):
+    """Barras 100% por marca (de la más vendida a la menor): % de la venta de la marca que hizo cada vendedor.
+    Los 7 vendedores que más venden en el período tienen color fijo; los demás van en «Otros»."""
+    marcas = detalle[:MAX_MARCAS_GRAFICO]
+    principales = [v["vendedor"] for v in vendedores[:VENDEDORES_CON_COLOR]]
+    series = {v: {"vendedor": v, "pct": [], "ventas": []} for v in principales + ["Otros"]}
+    for m in marcas:
+        por_vendedor = {y["vendedor"]: y for y in m["vendedores"]}
+        otros_pct = otros_ventas = 0.0
+        for y in m["vendedores"]:
+            if y["vendedor"] not in principales:
+                otros_pct += y["de_marca"]
+                otros_ventas += y["ventas"]
+        for v in principales:
+            y = por_vendedor.get(v)
+            series[v]["pct"].append(round(y["de_marca"], 2) if y else 0)
+            series[v]["ventas"].append(round(y["ventas"], 2) if y else 0)
+        series["Otros"]["pct"].append(round(otros_pct, 2))
+        series["Otros"]["ventas"].append(round(otros_ventas, 2))
+
+    otros_nombres = [v["vendedor"] for v in vendedores[VENDEDORES_CON_COLOR:]]
+    return {"marcas": [m["marca"] for m in marcas], "ventas_marca": [round(m["ventas"], 2) for m in marcas],
+            "series": [x for x in series.values() if any(x["pct"])], "otros": otros_nombres}
+
+
 @top_marcas_bp.route("/top_marcas", methods=["GET", "POST"])
 @requiere_acceso("top_marcas")
 def reporte_top_marcas():
     f = leer_filtros(request.form if request.method == "POST" else request.args)
     datos = obtener_top_marcas(f["fecha_inicio"], f["fecha_fin"], f["marca"], f["vendedor"])
-    return render_template("reporte_top_marcas.html", f=f, vistas=VISTAS, fecha_inicio=f["fecha_inicio"], fecha_fin=f["fecha_fin"], **datos)
+    return render_template("reporte_top_marcas.html", f=f, vistas=VISTAS, fecha_inicio=f["fecha_inicio"], fecha_fin=f["fecha_fin"],
+                           grafico_vendedores=datos_grafico_vendedores(datos["detalle"], datos["vendedores"]), **datos)
 
 
 @top_marcas_bp.route("/top_marcas/excel")

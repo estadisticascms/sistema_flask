@@ -197,6 +197,20 @@
     Margen en rojo: menos de 15% · en verde: 35% o más. El vendedor principal es quien más vendió la marca en el período (entre paréntesis, su % de la venta de la marca).</p>
 
   {% if detalle %}
+  <div class="card card-body mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-1">
+      <div>
+        <h6 class="text-success mb-0">Quién vende cada marca: % de la venta de la marca por vendedor</h6>
+        <div class="small text-muted">Marcas de la más vendida a la menor. Cada barra es el 100% de la venta de la marca; pase el mouse para ver el vendedor, su % y el monto.
+          {% if grafico_vendedores.otros %}<span title="{{ grafico_vendedores.otros|join(', ') }}" style="text-decoration: underline dotted; cursor: help">«Otros»</span> junta a los vendedores con menos venta en el período.{% endif %}</div>
+      </div>
+      <div><label class="form-label mb-0" for="n-marcas">Marcas a mostrar</label>
+        <select id="n-marcas" class="form-select form-select-sm" style="width: 110px">
+          {% for n in [10, 15, 20, 30] %}{% if n <= grafico_vendedores.marcas|length or loop.first %}<option value="{{ n }}" {{ 'selected' if n == 15 }}>{{ n }}</option>{% endif %}{% endfor %}
+        </select></div>
+    </div>
+    <div class="graf" id="caja-vendedores"><canvas id="graficoVendedores" role="img" aria-label="Porcentaje de la venta de cada marca por vendedor, marcas de mayor a menor venta"></canvas></div>
+  </div>
   <div class="row g-3">
     <div class="col-lg-6"><div class="card card-body">
       <h6 class="text-success mb-2">Top 15 mayor margen</h6>
@@ -271,6 +285,35 @@
                tooltip: { callbacks: { label: c => ` ${c.parsed.x.toFixed(1)}%` } } },
                scales: { x: { beginAtZero: true, ticks: { callback: v => v + '%' } } } }
   });
+  // Quién vende cada marca (barras 100% apiladas)
+  const gv = {{ grafico_vendedores|tojson }};
+  const COLORES = [VERDE, NARANJA, '#257de0', '#f2a600', '#6a4ce2', '#ee7fac', '#ec4647'], GRIS = '#b8b6ae';
+  let graficoV = null;
+  function dibujarVendedores() {
+    const n = Math.min(+document.getElementById('n-marcas').value, gv.marcas.length);
+    document.getElementById('caja-vendedores').style.height = Math.max(260, n * 30 + 90) + 'px';
+    const datasets = gv.series.map((s, i) => ({
+      label: s.vendedor, data: s.pct.slice(0, n), ventas: s.ventas.slice(0, n),
+      backgroundColor: s.vendedor === 'Otros' ? GRIS : COLORES[i % COLORES.length],
+      borderColor: '#fff', borderWidth: { left: 0, top: 0, bottom: 0, right: 2 }, borderSkipped: false, barPercentage: .8 }));
+    if (graficoV) graficoV.destroy();
+    graficoV = new Chart(document.getElementById('graficoVendedores'), {
+      type: 'bar',
+      data: { labels: gv.marcas.slice(0, n).map((m, i) => `${i + 1}. ${m}`), datasets },
+      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'nearest', axis: 'y', intersect: true },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, boxHeight: 12 } },
+          tooltip: { callbacks: {
+            title: items => `${items[0].label} · ${dinero(gv.ventas_marca[items[0].dataIndex])}`,
+            label: c => ` ${c.dataset.label}: ${c.parsed.x.toFixed(1)}% · ${dinero(c.dataset.ventas[c.dataIndex])}` },
+            filter: c => c.parsed.x > 0 } },
+        scales: { x: { stacked: true, min: 0, max: 100, ticks: { callback: v => v + '%' }, grid: { color: '#ebeae6' } },
+                  y: { stacked: true, grid: { display: false } } } }
+    });
+  }
+  document.getElementById('n-marcas').addEventListener('change', dibujarVendedores);
+  dibujarVendedores();
+
   horizontal('graficoTopMayor', mayor, mayorM, VERDE);
   horizontal('graficoTopMenor', menor, menorM, ROJO);
   new Chart(document.getElementById('graficoDetalle'), {
