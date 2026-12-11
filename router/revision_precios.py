@@ -3,6 +3,8 @@
 - Sin movimiento con margen alto: no se venden desde hace N meses y su margen supera el umbral (50%),
   candidatos a rebajar el precio.
 - Todos: todos los productos con existencia.
+Con «incluir sin existencia» entran también los productos que están en el inventario con existencia 0 o negativa (suma de todas
+las bodegas); los que nunca tuvieron registro en ninguna bodega no se incluyen.
 El Excel trae la vista elegida agrupada en: 1) nunca vendidos, 2) lento movimiento (sin venta en los últimos N meses) y
 3) vendidos en el período, con el margen contra el último costo usando Precio 1."""
 import io
@@ -23,7 +25,7 @@ revision_precios_bp = Blueprint("revision_precios", __name__)
 
 VISTAS = {"bajo": "Margen bajo", "alto": "Sin movimiento con margen alto", "todos": "Todos los productos"}
 ESTADOS = {"sin_venta": ("Sin venta", "1. PRODUCTOS SIN VENTA (nunca vendidos)"),
-           "lento": ("Lento", "2. CON EXISTENCIA Y LENTO MOVIMIENTO (sin venta en los últimos {meses} meses)"),
+           "lento": ("Lento", "2. LENTO MOVIMIENTO (sin venta en los últimos {meses} meses)"),
            "vendido": ("Se vende", "3. PRODUCTOS VENDIDOS (con venta en los últimos {meses} meses)")}
 VERDE, NARANJA = "027266", "FE6412"
 POR_PAGINA = 200
@@ -50,7 +52,8 @@ def leer_filtros(args):
             "meses": meses if meses in MESES_SIN_VENTA else 6,
             "tc": numero(args.get("tc"), TC_DEFECTO, 1, 1000),
             "marca": (args.get("marca") or "").strip(), "q": (args.get("q") or "").strip(),
-            "estado": args.get("estado") if args.get("estado") in ESTADOS else ""}
+            "estado": args.get("estado") if args.get("estado") in ESTADOS else "",
+            "con_cero": args.get("con_cero") == "1"}
 
 
 def resumen_estados(filas):
@@ -70,7 +73,7 @@ def calcular(f):
     cursor = conn.cursor()
     try:
         cursor.execute("SELECT Codigo_producto, SUM(Cant_Final) FROM existencias_bodega "
-                       "GROUP BY Codigo_producto HAVING SUM(Cant_Final) > 0")
+                       "GROUP BY Codigo_producto" + ("" if f["con_cero"] else " HAVING SUM(Cant_Final) > 0"))
         existencias = {r[0]: float(r[1] or 0) for r in cursor.fetchall()}
 
         # Última venta (salidas por factura del inventario, usa el índice producto/fecha/tipo)
@@ -139,7 +142,7 @@ def calcular(f):
         unidades, venta, costo_venta = ventas.get(cod, (0.0, 0.0, 0.0))
         x = {"codigo": cod, "nombre": nombre, "numero_parte": parte, "marca": marca, "familia": familia,
              "existencia": existencias[cod], "costo": costo, "costo_promedio": costo_prom, "ultimo_costo": ultimo_costo,
-             "valor": existencias[cod] * (costo_prom or ultimo_costo), "precios": precios, "precio_ref": precios[ref],
+             "valor": max(existencias[cod], 0) * (costo_prom or ultimo_costo), "precios": precios, "precio_ref": precios[ref],
              "margen": m, "ultima_venta": uv, "meses_sin_venta": (fin - uv).days / DIAS_MES if uv else None,
              "unidades": unidades, "venta": venta,
              "precio_real": venta / unidades if unidades > 0 else None,
@@ -201,12 +204,12 @@ def hoja(ws, f, d, vista):
     desde = d["corte"] + timedelta(days=1)
     titulos = {"bajo": f"Productos con margen igual o menor a {f['margen_bajo']:g}% ({PRECIOS[f['precio'] - 1]})",
                "alto": f"Productos sin ventas en {f['meses']} meses o más con margen mayor a {f['margen_alto']:g}% ({PRECIOS[f['precio'] - 1]})",
-               "todos": "Revisión de precios · todos los productos con existencia"}
+               "todos": "Revisión de precios · todos los productos " + ("(con y sin existencia)" if f["con_cero"] else "con existencia")}
     filtros = " · ".join(t for t in (f"Marca: {f['marca']}" if f["marca"] else "", f"Búsqueda: {f['q']}" if f["q"] else "") if t)
     ws["A1"] = titulos[vista]
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
     ws["A2"] = (f"Margen Precio 1 = (Precio 1 − último costo) ÷ Precio 1 · Precio 1 en U$ × TC {f['tc']:g} · "
-                f"Costo total existencia = existencia × costo promedio{' · ' + filtros if filtros else ''} · Generado {datetime.now():%d/%m/%Y %H:%M}")
+                f"Costo total existencia = existencia × costo promedio{' · incluye productos con existencia 0 o negativa' if f['con_cero'] else ''}{' · ' + filtros if filtros else ''} · Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
     ws["A3"] = f"* Venta período: unidades vendidas del {desde:%d/%m/%Y} al {d['fin']:%d/%m/%Y} (últimos {f['meses']} meses), sin facturas anuladas."
     ws["A3"].font = Font(size=9, italic=True, color="52514E")
