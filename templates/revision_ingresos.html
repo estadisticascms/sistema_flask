@@ -1,0 +1,153 @@
+{% extends "layout.html" %}
+{% block title %}Revisión de ingresos{% endblock %}
+{% macro num(v) %}{% set r = v|round(2) %}{{ "{:,.0f}".format(r) if r == r|int else "{:,.2f}".format(r) }}{% endmacro %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='reportes.css') }}">
+<style>
+  .ri h4 { color: var(--credito); }
+  .ri .form-label { font-size: .78rem; color: var(--ink-2); margin-bottom: 2px; }
+  .ri .form-control-sm, .ri .form-select-sm { font-size: .82rem; min-height: 32px; }
+  .tabla-ri { width: 100%; font-size: .78rem; border-collapse: separate; border-spacing: 0; min-width: 1250px; }
+  .tabla-ri thead th { position: sticky; top: 0; z-index: 2; background: #f6f5f1; color: var(--ink-2); font-weight: 600;
+                       border-bottom: 1px solid var(--grid); padding: .45rem; vertical-align: bottom; }
+  .tabla-ri td { padding: .4rem .45rem; border-bottom: 1px solid var(--grid); color: var(--ink); vertical-align: middle; }
+  .tabla-ri tbody tr:hover td { background: #f3f9f8; }
+  .tabla-ri .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tabla-ri .meta { font-size: .72rem; color: var(--ink-3); }
+  .tabla-ri .desc { font-weight: 600; }
+  .tabla-ri tfoot td { font-weight: 700; background: #f6f5f1; border-top: 2px solid var(--grid); }
+  .avance { min-width: 110px; }
+  .avance .barra { height: 7px; background: var(--grid); border-radius: 4px; overflow: hidden; margin-top: 3px; }
+  .avance .barra span { display: block; height: 100%; background: var(--credito); border-radius: 4px; }
+  .estado { display: inline-flex; align-items: center; font-weight: 700; padding: 1px 8px; border-radius: 10px; font-size: .72rem; white-space: nowrap; }
+  .estado.sin_venta { background: #fde8e8; color: #b42318; }
+  .estado.con_venta { background: #e3f3f1; color: var(--credito); }
+  .estado.agotado { background: #fff1e8; color: #b54708; }
+  .sube { color: var(--credito); } .baja { color: #b42318; }
+  .chip-estado { text-decoration: none; border: 1px solid var(--grid); border-radius: 10px; padding: .35rem .6rem; display: block; color: var(--ink); }
+  .chip-estado:hover, .chip-estado.activo { border-color: var(--credito); background: #f3f9f8; }
+  .chip-estado .n { font-size: 1.15rem; font-weight: 700; }
+  .btn-verde { background: var(--credito); border-color: var(--credito); color: #fff; }
+  .btn-verde:hover, .btn-verde:focus-visible { background: #025a52; border-color: #025a52; color: #fff; }
+  .ri .btn:focus-visible, .ri a:focus-visible { outline: 3px solid var(--contado); outline-offset: 2px; box-shadow: none; }
+</style>
+
+{% set params = {'desde': f.desde.isoformat(), 'hasta': f.hasta.isoformat(), 'proveedor': f.proveedor, 'marca': f.marca, 'q': f.q,
+                 'meses_antes': f.meses_antes, 'estado': f.estado, 'orden': f.orden} %}
+<div class="dash ri container-fluid px-3 mt-2">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+    <div>
+      <h4 class="mb-0"><i class="bi bi-clipboard-check" aria-hidden="true"></i> Revisión de ingresos</h4>
+      <div class="text-muted small">Cómo va la venta de lo que ingresó por orden de compra
+        {% if f.desde == f.hasta %}el {{ f.desde.strftime('%d/%m/%Y') }}{% else %}del {{ f.desde.strftime('%d/%m/%Y') }} al {{ f.hasta.strftime('%d/%m/%Y') }}{% endif %}:
+        existencia antes del ingreso, lo vendido desde entonces y la existencia actual.</div>
+    </div>
+    <div class="d-flex gap-2">
+      <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('revision_ingreso.vista') }}">
+        <i class="bi bi-file-earmark-check" aria-hidden="true"></i> Revisar factura de ingreso</a>
+      {% if filas %}
+      <a class="btn btn-verde btn-sm" href="{{ url_for('revision_ingresos.excel', **params) }}">
+        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel ({{ "{:,}".format(filas|length) }})</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form method="get" class="card card-body py-2 mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-lg-1"><label class="form-label" for="desde">Fecha de ingreso</label>
+        <input type="date" id="desde" name="desde" value="{{ f.desde.isoformat() }}" class="form-control form-control-sm"></div>
+      <div class="col-6 col-lg-1"><label class="form-label" for="hasta">Hasta</label>
+        <input type="date" id="hasta" name="hasta" value="{{ f.hasta.isoformat() }}" class="form-control form-control-sm"></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="proveedor">Proveedor</label>
+        <input id="proveedor" name="proveedor" list="dl-proveedores" value="{{ f.proveedor }}" class="form-control form-control-sm" placeholder="Todos" autocomplete="off"></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="marca">Marca</label>
+        <input id="marca" name="marca" list="dl-marcas" value="{{ f.marca }}" class="form-control form-control-sm" placeholder="Todas" autocomplete="off"></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="q">Buscar</label>
+        <input type="search" id="q" name="q" value="{{ f.q }}" class="form-control form-control-sm" placeholder="Código, nº parte, descripción o documento"></div>
+      <div class="col-6 col-lg-1"><label class="form-label" for="meses_antes">Ritmo previo</label>
+        <select id="meses_antes" name="meses_antes" class="form-select form-select-sm">
+          {% for m in meses_antes %}<option value="{{ m }}" {% if m == f.meses_antes %}selected{% endif %}>{{ m }} meses</option>{% endfor %}
+        </select></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="orden">Ordenar por</label>
+        <select id="orden" name="orden" class="form-select form-select-sm">
+          {% for k, v in ordenes.items() %}<option value="{{ k }}" {% if k == f.orden %}selected{% endif %}>{{ v }}</option>{% endfor %}
+        </select></div>
+      <input type="hidden" name="estado" value="{{ f.estado }}">
+      <div class="col-6 col-lg-1 d-grid"><button class="btn btn-primary btn-sm"><i class="bi bi-funnel" aria-hidden="true"></i> Aplicar</button></div>
+    </div>
+  </form>
+
+  <div class="row g-2 mb-2">
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="franja" style="background: var(--credito)"></div>
+      <div class="etiqueta">Ingresado</div><div class="valor">{{ num(r.ingresado) }} unid.</div>
+      <div class="sub">C$ {{ "{:,.2f}".format(r.costo) }} · {{ r.productos }} productos · antes había {{ num(r.antes) }} unid.</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="franja" style="background: var(--contado)"></div>
+      <div class="etiqueta">Vendido desde el ingreso</div><div class="valor">{{ num(r.vendido) }} unid. ({{ (r.pct * 100)|round(1) }}%)</div>
+      <div class="sub">C$ {{ "{:,.2f}".format(r.monto) }} sin IVA · existencia actual {{ num(r.actual) }} unid.</div></div></div>
+    <div class="col-12 col-lg-6"><div class="card kpi"><div class="etiqueta mb-1">Productos por estado</div>
+      <div class="row g-2">
+        {% for k in ['sin_venta', 'con_venta', 'agotado'] %}
+        <div class="col-4"><a class="chip-estado {{ 'activo' if f.estado == k }}" href="{{ url_for('revision_ingresos.reporte', **dict(params, estado=('' if f.estado == k else k))) }}"
+             aria-pressed="{{ 'true' if f.estado == k else 'false' }}">
+          <span class="estado {{ k }}">{{ estados[k] }}</span><div class="n">{{ r.estados[k] }}</div></a></div>
+        {% endfor %}
+      </div></div></div>
+  </div>
+  <p class="small text-muted mb-2"><i class="bi bi-info-circle" aria-hidden="true"></i>
+    Existencia antes = existencia actual menos los movimientos desde el día del ingreso. Vendido = facturado menos devoluciones de clientes.
+    % vendido = vendido / (existencia antes + ingresado). El ritmo previo es el promedio mensual de los {{ f.meses_antes }} meses anteriores al ingreso.
+    El proveedor es el último registrado en el catálogo.
+    {% if r.inconsistentes %}<br><i class="bi bi-exclamation-triangle baja" aria-hidden="true"></i>
+    En {{ r.inconsistentes }} producto{{ 's' if r.inconsistentes != 1 }} la existencia antes sale negativa porque la existencia actual no cuadra con los movimientos
+    registrados (traslados o cargas que no están en el historial); para el % vendido se toma como 0.{% endif %}</p>
+
+  <div class="table-responsive border rounded-3 bg-white" style="max-height: 70vh">
+    <table class="tabla-ri">
+      <thead><tr>
+        <th>Producto</th><th>Proveedor</th><th>Ingreso</th><th class="num">Exist. antes</th><th class="num">Ingresado</th>
+        <th>Vendido desde ingreso</th><th class="num">Exist. actual</th><th class="num">Monto vendido C$</th><th class="num">Clientes</th>
+        <th>Última venta</th><th class="num">Venta/mes antes</th><th class="num">Venta/mes después</th><th class="num">Meses para agotar</th><th>Estado</th>
+      </tr></thead>
+      <tbody>
+        {% for x in filas %}
+        <tr>
+          <td style="max-width: 300px"><span class="desc">{{ x.nombre }}</span>
+            <div class="meta">{{ x.codigo }}{% if x.parte %} · {{ x.parte }}{% endif %} · {{ x.marca or 'sin marca' }}</div></td>
+          <td style="max-width: 180px">{{ x.proveedor or '—' }}</td>
+          <td class="text-nowrap">{{ x.fecha.strftime('%d/%m/%Y') }}<div class="meta">Doc. {{ x.documentos }}</div></td>
+          <td class="num">{% if x.inconsistente %}<span class="baja" title="La existencia actual no cuadra con los movimientos registrados (traslados o cargas)">
+            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ num(x.antes) }}</span><div class="meta">no cuadra</div>{% else %}{{ num(x.antes) }}{% endif %}</td>
+          <td class="num fw-semibold">{{ num(x.cantidad) }}
+            {% if x.otros_ingresos > 0 %}<div class="meta">+{{ num(x.otros_ingresos) }} después</div>{% endif %}</td>
+          <td class="avance"><span class="fw-semibold">{{ num(x.vendido) }}</span> <span class="meta">({{ (x.pct * 100)|round(0)|int }}%)</span>
+            <div class="barra" role="img" aria-label="{{ (x.pct * 100)|round(0)|int }}% vendido"><span style="width: {{ [x.pct * 100, 100]|min|round(1) }}%"></span></div></td>
+          <td class="num">{{ num(x.actual) }}{% if x.ajustes %}<div class="meta">ajustes {{ num(x.ajustes) }}</div>{% endif %}</td>
+          <td class="num">{{ "{:,.2f}".format(x.monto) }}</td>
+          <td class="num">{{ x.clientes or '' }}</td>
+          <td class="text-nowrap">{{ x.ultima_venta[8:10] ~ '/' ~ x.ultima_venta[5:7] ~ '/' ~ x.ultima_venta[:4] if x.ultima_venta else '—' }}</td>
+          <td class="num">{{ "{:,.1f}".format(x.ritmo_antes) }}</td>
+          <td class="num {{ 'sube' if x.ritmo_despues > x.ritmo_antes else ('baja' if x.ritmo_despues < x.ritmo_antes else '') }}">
+            {{ "{:,.1f}".format(x.ritmo_despues) }}</td>
+          <td class="num">{{ "{:,.1f}".format(x.meses_agotar) if x.meses_agotar is not none else ('—' if x.actual <= 0 else 'sin venta') }}</td>
+          <td><span class="estado {{ x.estado }}">{{ estados[x.estado] }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="14" class="text-center text-muted py-4">No hay ingresos por orden de compra con estos filtros.</td></tr>
+        {% endfor %}
+      </tbody>
+      {% if filas %}
+      <tfoot><tr>
+        <td colspan="3">Total ({{ filas|length }} productos)</td>
+        <td class="num">{{ num(filas|sum(attribute='antes')) }}</td><td class="num">{{ num(filas|sum(attribute='cantidad')) }}</td>
+        <td>{{ num(filas|sum(attribute='vendido')) }}</td><td class="num">{{ num(filas|sum(attribute='actual')) }}</td>
+        <td class="num">{{ "{:,.2f}".format(filas|sum(attribute='monto')) }}</td><td colspan="6"></td>
+      </tr></tfoot>
+      {% endif %}
+    </table>
+  </div>
+</div>
+
+<datalist id="dl-marcas">{% for m in marcas %}<option value="{{ m }}">{% endfor %}</datalist>
+<datalist id="dl-proveedores">{% for p in proveedores %}<option value="{{ p }}">{% endfor %}</datalist>
+{% endblock %}

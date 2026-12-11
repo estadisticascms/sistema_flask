@@ -75,7 +75,7 @@ SECCIONES = [
                 ("Pedido sugerido por tiempo de entrega", "/pedidos_importacion/sugerido", "bi-calendar-check", "Cuándo cotizar, cuándo pedir y cuánto, según el historial del proveedor", "importacion reorden lead time seguridad cuando pedir"),
                 ("Cantidades mínimas de compra", "/cantidades_minimas", "bi-boxes", "Mínimo por producto; el sugerido se ajusta a múltiplos", "minimo moq empaque caja lote subir excel"),
                 ("Próximos a agotarse", "/productos_agotarse", "bi-hourglass-split", "Cobertura de existencias", "agotado reorden"),
-                ("Revisión de factura de ingreso", "/revision_ingreso", "bi-clipboard-check", "Códigos, SAC, duplicados, nuevos y FOB", "arancel importacion proveedor"),
+                ("Revisión de ingresos", "/revision_ingresos", "bi-clipboard-check", "Existencia antes y después del ingreso y cómo va la venta", "factura ingreso arancel importacion proveedor marca"),
                 ("Seguimiento de ingresos", "/seguimiento_ingresos", "bi-box-arrow-in-down", "Lo que ingresó: cuánto se vendió y a quién", "orden de compra"),
                 ("Análisis de proveedor", "/analisis_proveedor", "bi-truck", "Ingresado, ventas, rotación, tendencia, desde cuándo está lento, qué no recomprar y qué reponer", "proveedor marca fob inventario nhe temporada sin venta ingreso rotacion gmroi tendencia lento reponer recomprar"),
             ]},

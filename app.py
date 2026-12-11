@@ -41,6 +41,7 @@ from router.seguimiento_ingresos import seguimiento_ingresos_bp
 from router.estrategia_productos import estrategia_bp
 from router.revision_precios_venta import revision_precios_venta_bp
 from router.revision_ingreso import revision_ingreso_bp
+from router.revision_ingresos import revision_ingresos_bp
 from router.revision_precios import revision_precios_bp
 from router.cargar_clientes import cargar_clientes_bp
 from router.top_clientes_marca import top_clientes_marca_bp
@@ -141,6 +142,7 @@ app.register_blueprint(seguimiento_ingresos_bp)
 app.register_blueprint(estrategia_bp)
 app.register_blueprint(revision_precios_venta_bp)
 app.register_blueprint(revision_ingreso_bp)
+app.register_blueprint(revision_ingresos_bp)
 app.register_blueprint(revision_precios_bp)
 app.register_blueprint(cargar_clientes_bp)
 app.register_blueprint(top_clientes_marca_bp)

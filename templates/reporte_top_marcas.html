@@ -1,201 +1,288 @@
 {% extends "layout.html" %}
 {% block title %}Reporte de Marcas{% endblock %}
 {% block header_title %}Reporte de Marcas{% endblock %}
+{% macro dinero(v) %}{{ "{:,.2f}".format(v or 0) }}{% endmacro %}
+{% macro num(v) %}{% set r = (v or 0)|round(2) %}{{ "{:,.0f}".format(r) if r == r|int else "{:,.2f}".format(r) }}{% endmacro %}
+{% macro margen(v) %}<span class="{{ 'mg-bajo' if v < 15 else ('mg-alto' if v >= 35 else '') }}">{{ "{:,.1f}".format(v) }}%</span>{% endmacro %}
+{% macro barra(pct, color='var(--credito)') %}<div class="barra" role="img" aria-label="{{ pct|round(1) }}%"><span style="width: {{ [pct, 100]|min|round(1) }}%; background: {{ color }}"></span></div>{% endmacro %}
 
 {% block content %}
-<div class="container-fluid px-3">
+<link rel="stylesheet" href="{{ url_for('static', filename='reportes.css') }}">
+<style>
+  .tm h4 { color: var(--credito); }
+  .tm .form-label { font-size: .78rem; color: var(--ink-2); margin-bottom: 2px; }
+  .tm .form-control-sm, .tm .form-select-sm { font-size: .82rem; min-height: 32px; }
+  .tabla-tm { width: 100%; font-size: .8rem; border-collapse: separate; border-spacing: 0; }
+  .tabla-tm thead th { position: sticky; top: 0; z-index: 2; background: #f6f5f1; color: var(--ink-2); font-weight: 600;
+                       border-bottom: 1px solid var(--grid); padding: .45rem; white-space: nowrap; }
+  .tabla-tm td { padding: .38rem .45rem; border-bottom: 1px solid var(--grid); color: var(--ink); vertical-align: middle; }
+  .tabla-tm tbody tr:hover td { background: #f3f9f8; }
+  .tabla-tm .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tabla-tm .meta { font-size: .72rem; color: var(--ink-3); }
+  .tabla-tm tfoot td { font-weight: 700; background: #fff1e8; color: #b54708; border-top: 2px solid var(--grid); }
+  .tabla-tm tr.grupo td { background: #e3f3f1; font-weight: 700; color: var(--credito); cursor: pointer; }
+  .tabla-tm tr.grupo:hover td { background: #d3ece8; }
+  .tabla-tm tr.hijo td:nth-child(2) { padding-left: 1.6rem; }
+  .tabla-tm tr.grupo .bi-chevron-right { transition: transform .15s; display: inline-block; }
+  .tabla-tm tr.grupo.abierto .bi-chevron-right { transform: rotate(90deg); }
+  .barra { height: 6px; background: var(--grid); border-radius: 4px; overflow: hidden; margin-top: 3px; min-width: 70px; }
+  .barra span { display: block; height: 100%; border-radius: 4px; }
+  .mg-bajo { color: #b42318; font-weight: 600; } .mg-alto { color: var(--credito); font-weight: 600; }
+  .tm .nav-tabs .nav-link { color: var(--ink-2); font-size: .88rem; }
+  .tm .nav-tabs .nav-link.active { color: var(--credito); font-weight: 700; border-bottom-color: #fff; }
+  .btn-verde { background: var(--credito); border-color: var(--credito); color: #fff; }
+  .btn-verde:hover, .btn-verde:focus-visible { background: #025a52; border-color: #025a52; color: #fff; }
+  .tm .btn:focus-visible, .tm a:focus-visible, .tm .nav-link:focus-visible, .tabla-tm tr.grupo:focus-visible { outline: 3px solid var(--contado); outline-offset: 2px; box-shadow: none; }
+  .principal { font-size: .76rem; }
+  .graf { position: relative; height: 420px; }
+</style>
 
-    <!-- Filtros -->
-    <form method="post" class="row g-2 align-items-end mb-3 bg-light p-2 rounded shadow-sm">
-        <div class="col-md-3">
-            <label class="form-label small fw-bold text-success">Inicio</label>
-            <input type="date" class="form-control form-control-sm" name="fecha_inicio" value="{{ fecha_inicio }}">
-        </div>
-        <div class="col-md-3">
-            <label class="form-label small fw-bold text-success">Fin</label>
-            <input type="date" class="form-control form-control-sm" name="fecha_fin" value="{{ fecha_fin }}">
-        </div>
-        <div class="col-md-2">
-            <button type="submit" class="btn btn-sm btn-success w-100">🔍 Filtrar</button>
-        </div>
-        <div class="col-md-2">
-            <a class="btn btn-sm btn-outline-success w-100" href="{{ url_for('top_marcas.excel_top_marcas', fecha_inicio=fecha_inicio, fecha_fin=fecha_fin) }}">
-                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>
-        </div>
-    </form>
+{% set params = {'fecha_inicio': f.fecha_inicio, 'fecha_fin': f.fecha_fin, 'marca': f.marca, 'vendedor': f.vendedor} %}
+{% set t = totales %}
+<div class="dash tm container-fluid px-3 mt-2 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+    <div>
+      <h4 class="mb-0"><i class="bi bi-award-fill" aria-hidden="true"></i> Ventas por marca</h4>
+      <div class="text-muted small">Período {{ f.fecha_inicio }} → {{ f.fecha_fin }} · ventas sin IVA, con descuento, sin facturas anuladas
+        {% if f.marca %} · marca <strong>{{ f.marca }}</strong>{% endif %}{% if f.vendedor %} · vendedor <strong>{{ f.vendedor }}</strong>{% endif %}</div>
+    </div>
+    <a class="btn btn-verde btn-sm" href="{{ url_for('top_marcas.excel_top_marcas', **params) }}">
+      <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel</a>
+  </div>
 
-    <!-- Tabla completa -->
-    <h6 class="text-success d-flex justify-content-between align-items-center">
-        📈 Marcas (Detalle) 
-        <small class="text-muted">Periodo: [{{ fecha_inicio }} → {{ fecha_fin }}]</small>
-        <button id="btnDescargarDetalle" class="btn btn-sm btn-primary">🖼️ Descargar</button>
-    </h6>
-    <table class="table table-sm table-bordered align-middle compact-table">
-        <thead class="table-success">
-            <tr>
-                <th>Marca</th>
-                <th>Ventas</th>
-                <th>Unidades</th>
-                <th>Ganancia</th>
-                <th>Margen %</th>
-            </tr>
-        </thead>
-        <tbody>
+  <form method="get" class="card card-body py-2 mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-lg-2"><label class="form-label" for="fecha_inicio">Inicio</label>
+        <input type="date" id="fecha_inicio" name="fecha_inicio" value="{{ f.fecha_inicio }}" class="form-control form-control-sm"></div>
+      <div class="col-6 col-lg-2"><label class="form-label" for="fecha_fin">Fin</label>
+        <input type="date" id="fecha_fin" name="fecha_fin" value="{{ f.fecha_fin }}" class="form-control form-control-sm"></div>
+      <div class="col-6 col-lg-3"><label class="form-label" for="marca">Marca</label>
+        <input id="marca" name="marca" list="dl-marcas" value="{{ f.marca }}" class="form-control form-control-sm" placeholder="Todas" autocomplete="off"></div>
+      <div class="col-6 col-lg-3"><label class="form-label" for="vendedor">Vendedor</label>
+        <input id="vendedor" name="vendedor" list="dl-vendedores" value="{{ f.vendedor }}" class="form-control form-control-sm" placeholder="Todos" autocomplete="off"></div>
+      <input type="hidden" name="vista" id="vista" value="{{ f.vista }}">
+      <div class="col-12 col-lg-2 d-grid"><button class="btn btn-primary btn-sm"><i class="bi bi-funnel" aria-hidden="true"></i> Filtrar</button></div>
+    </div>
+  </form>
+
+  <div class="row g-2 mb-3">
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="franja" style="background: var(--credito)"></div>
+      <div class="etiqueta">Ventas</div><div class="valor">C$ {{ dinero(t.ventas) }}</div>
+      <div class="sub">{{ num(t.unidades) }} unidades · {{ t.clientes }} clientes</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="franja" style="background: var(--contado)"></div>
+      <div class="etiqueta">Ganancia</div><div class="valor">C$ {{ dinero(t.ganancia) }}</div>
+      <div class="sub">Margen {{ "{:,.1f}".format(t.margen) }}% · costo C$ {{ dinero(t.costo) }}</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="franja" style="background: var(--credito)"></div>
+      <div class="etiqueta">Marcas vendidas</div><div class="valor">{{ detalle|length }}</div>
+      <div class="sub">{% if detalle %}La primera: {{ detalle[0].marca }} ({{ "{:,.1f}".format(detalle[0].participacion) }}%){% endif %}</div></div></div>
+    <div class="col-6 col-lg-3"><div class="card kpi"><div class="franja" style="background: var(--contado)"></div>
+      <div class="etiqueta">Vendedores</div><div class="valor">{{ vendedores|length }}</div>
+      <div class="sub">{% if vendedores %}El primero: {{ vendedores[0].vendedor }} ({{ "{:,.1f}".format(vendedores[0].participacion) }}%){% endif %}</div></div></div>
+  </div>
+
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-2">
+    <ul class="nav nav-tabs" role="tablist">
+      {% for k, v in vistas.items() %}
+      <li class="nav-item" role="presentation">
+        <button class="nav-link {{ 'active' if f.vista == k }}" id="tab-{{ k }}" data-bs-toggle="tab" data-bs-target="#panel-{{ k }}" data-vista="{{ k }}"
+                type="button" role="tab" aria-controls="panel-{{ k }}" aria-selected="{{ 'true' if f.vista == k else 'false' }}">{{ v }}</button>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="d-flex gap-2 mb-1">
+      <input type="search" id="buscar" class="form-control form-control-sm" style="width: 240px" placeholder="Buscar marca o vendedor…" aria-label="Buscar marca o vendedor en la tabla">
+      <button type="button" id="btnDescargarDetalle" class="btn btn-sm btn-outline-secondary" title="Descargar la tabla visible como imagen">
+        <i class="bi bi-image" aria-hidden="true"></i> Imagen</button>
+    </div>
+  </div>
+
+  <div class="tab-content border border-top-0 rounded-bottom bg-white mb-3">
+    {# ---------- Por marca ---------- #}
+    <div class="tab-pane fade {{ 'show active' if f.vista == 'marca' }}" id="panel-marca" role="tabpanel" aria-labelledby="tab-marca">
+      <div class="table-responsive" style="max-height: 65vh">
+        <table class="tabla-tm">
+          <thead><tr><th>#</th><th>Marca</th><th class="num">Ventas C$</th><th>% de la venta</th><th class="num">Unidades</th>
+            <th class="num">Ganancia C$</th><th class="num">Margen</th><th class="num">Clientes</th><th>Vendedor principal</th><th class="num">Vendedores</th></tr></thead>
+          <tbody>
             {% for r in detalle %}
-            <tr>
-                <td>{{ r.Marca }}</td>
-                <td class="text-end">{{ r.VentasTotales | cordobas }}</td>
-                <td class="text-end">{{ r.UnidadesVendidas }}</td>
-                <td class="text-end">{{ r.Ganancia | cordobas }}</td>
-                <td class="text-end">{{ r.MargenPorcentaje }}%</td>
+            <tr data-buscar="{{ (r.marca ~ ' ' ~ (r.vendedores|map(attribute='vendedor')|join(' ')))|upper }}">
+              <td class="meta">{{ loop.index }}</td>
+              <td class="fw-semibold">{{ r.marca }}</td>
+              <td class="num">{{ dinero(r.ventas) }}</td>
+              <td style="min-width: 110px"><span class="meta">{{ "{:,.1f}".format(r.participacion) }}%</span>{{ barra(r.participacion / (detalle[0].participacion or 1) * 100) }}</td>
+              <td class="num">{{ num(r.unidades) }}</td>
+              <td class="num">{{ dinero(r.ganancia) }}</td>
+              <td class="num">{{ margen(r.margen) }}</td>
+              <td class="num">{{ r.clientes }}</td>
+              <td class="principal">{% if r.principal %}{{ r.principal.vendedor }} <span class="meta">({{ "{:,.0f}".format(r.principal.de_marca) }}%)</span>{% endif %}</td>
+              <td class="num">{{ r.vendedores|length }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10" class="text-center text-muted py-4">No hay ventas con estos filtros.</td></tr>
+            {% endfor %}
+          </tbody>
+          {% if detalle %}
+          <tfoot><tr><td></td><td>Total</td><td class="num">{{ dinero(t.ventas) }}</td><td>100%</td><td class="num">{{ num(t.unidades) }}</td>
+            <td class="num">{{ dinero(t.ganancia) }}</td><td class="num">{{ "{:,.1f}".format(t.margen) }}%</td><td class="num">{{ t.clientes }}</td><td colspan="2"></td></tr></tfoot>
+          {% endif %}
+        </table>
+      </div>
+    </div>
+
+    {# ---------- Marca → vendedores ---------- #}
+    <div class="tab-pane fade {{ 'show active' if f.vista == 'marca_vendedor' }}" id="panel-marca_vendedor" role="tabpanel" aria-labelledby="tab-marca_vendedor">
+      <div class="small text-muted px-2 pt-2">Haga clic en una marca para ver u ocultar sus vendedores.
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline todos" data-abrir="1">Abrir todas</button> ·
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline todos" data-abrir="0">Cerrar todas</button></div>
+      <div class="table-responsive" style="max-height: 65vh">
+        <table class="tabla-tm agrupada">
+          <thead><tr><th>#</th><th>Marca / vendedor</th><th class="num">Ventas C$</th><th>% de la marca</th><th class="num">Unidades</th>
+            <th class="num">Ganancia C$</th><th class="num">Margen</th><th class="num">Clientes</th></tr></thead>
+          {% for r in detalle %}
+          <tbody data-buscar="{{ (r.marca ~ ' ' ~ (r.vendedores|map(attribute='vendedor')|join(' ')))|upper }}">
+            <tr class="grupo" tabindex="0" aria-expanded="false">
+              <td class="meta">{{ loop.index }}</td>
+              <td><i class="bi bi-chevron-right" aria-hidden="true"></i> {{ r.marca }} <span class="meta fw-normal">· {{ r.vendedores|length }} vendedor{{ 'es' if r.vendedores|length != 1 }}</span></td>
+              <td class="num">{{ dinero(r.ventas) }}</td><td><span class="meta">{{ "{:,.1f}".format(r.participacion) }}% del total</span></td>
+              <td class="num">{{ num(r.unidades) }}</td><td class="num">{{ dinero(r.ganancia) }}</td><td class="num">{{ "{:,.1f}".format(r.margen) }}%</td>
+              <td class="num">{{ r.clientes }}</td>
+            </tr>
+            {% for v in r.vendedores %}
+            <tr class="hijo" hidden>
+              <td></td><td>{{ v.vendedor }}</td><td class="num">{{ dinero(v.ventas) }}</td>
+              <td style="min-width: 110px"><span class="meta">{{ "{:,.1f}".format(v.de_marca) }}%</span>{{ barra(v.de_marca, 'var(--contado)') }}</td>
+              <td class="num">{{ num(v.unidades) }}</td><td class="num">{{ dinero(v.ganancia) }}</td><td class="num">{{ margen(v.margen) }}</td><td class="num">{{ v.clientes }}</td>
             </tr>
             {% endfor %}
-            <!-- Fila de totales -->
-            <tr class="table-secondary fw-bold">
-                <td>Total</td>
-                <td class="text-end">{{ totales.VentasTotales | cordobas }}</td>
-                <td class="text-end">{{ totales.UnidadesVendidas }}</td>
-                <td class="text-end">{{ totales.Ganancia | cordobas }}</td>
-                <td class="text-end">{{ totales.MargenPorcentaje }}%</td>
+          </tbody>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+
+    {# ---------- Vendedor → marcas ---------- #}
+    <div class="tab-pane fade {{ 'show active' if f.vista == 'vendedor_marca' }}" id="panel-vendedor_marca" role="tabpanel" aria-labelledby="tab-vendedor_marca">
+      <div class="small text-muted px-2 pt-2">Haga clic en un vendedor para ver u ocultar las marcas que vende.
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline todos" data-abrir="1">Abrir todos</button> ·
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline todos" data-abrir="0">Cerrar todos</button></div>
+      <div class="table-responsive" style="max-height: 65vh">
+        <table class="tabla-tm agrupada">
+          <thead><tr><th>#</th><th>Vendedor / marca</th><th class="num">Ventas C$</th><th>% de su venta</th><th class="num">Unidades</th>
+            <th class="num">Ganancia C$</th><th class="num">Margen</th><th class="num">Clientes</th><th>% de la marca</th></tr></thead>
+          {% for r in vendedores %}
+          <tbody data-buscar="{{ (r.vendedor ~ ' ' ~ (r.marcas|map(attribute='marca')|join(' ')))|upper }}">
+            <tr class="grupo" tabindex="0" aria-expanded="false">
+              <td class="meta">{{ loop.index }}</td>
+              <td><i class="bi bi-chevron-right" aria-hidden="true"></i> {{ r.vendedor }} <span class="meta fw-normal">· {{ r.marcas|length }} marca{{ 's' if r.marcas|length != 1 }}</span></td>
+              <td class="num">{{ dinero(r.ventas) }}</td><td><span class="meta">{{ "{:,.1f}".format(r.participacion) }}% del total</span></td>
+              <td class="num">{{ num(r.unidades) }}</td><td class="num">{{ dinero(r.ganancia) }}</td><td class="num">{{ "{:,.1f}".format(r.margen) }}%</td>
+              <td class="num">{{ r.clientes }}</td><td></td>
             </tr>
-        </tbody>
-    </table>
+            {% for m in r.marcas %}
+            <tr class="hijo" hidden>
+              <td></td><td>{{ m.marca }}</td><td class="num">{{ dinero(m.ventas) }}</td>
+              <td style="min-width: 110px"><span class="meta">{{ "{:,.1f}".format(m.de_vendedor) }}%</span>{{ barra(m.de_vendedor) }}</td>
+              <td class="num">{{ num(m.unidades) }}</td><td class="num">{{ dinero(m.ganancia) }}</td><td class="num">{{ margen(m.margen) }}</td>
+              <td class="num">{{ m.clientes }}</td><td class="num">{{ "{:,.1f}".format(m.de_marca) }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+  </div>
+  <p class="small text-muted"><i class="bi bi-info-circle" aria-hidden="true"></i>
+    Margen en rojo: menos de 15% · en verde: 35% o más. El vendedor principal es quien más vendió la marca en el período (entre paréntesis, su % de la venta de la marca).</p>
 
-    <!-- Gráfico -->
-    <!-- Gráfico Top 15 mayor margen -->
-    <div class="row">
-    <div class="col-md-6">
-        <h6 class="text-success">🏆 Top 15 Mayor Margen</h6>
-        <canvas id="graficoTopMayor" style="height:100%; max-height:500px; width:100%;"></canvas>
-    </div>
-    <div class="col-md-6">
-        <h6 class="text-danger">📉 Top 15 Menor Margen</h6>
-        <canvas id="graficoTopMenor" style="height:100%; max-height:500px; width:100%;"></canvas>
-    </div>
-    </div>
-
-    <h6 class="text-success">🏆 Gráfico Ventas + Margen</h6>
-    <canvas id="graficoDetalle" style="height:100%; max-height:400px; width:100%;"></canvas>
+  {% if detalle %}
+  <div class="row g-3">
+    <div class="col-lg-6"><div class="card card-body">
+      <h6 class="text-success mb-2">Top 15 mayor margen</h6>
+      <div class="graf"><canvas id="graficoTopMayor" role="img" aria-label="Las 15 marcas con mayor margen"></canvas></div></div></div>
+    <div class="col-lg-6"><div class="card card-body">
+      <h6 class="mb-2" style="color: #b42318">Top 15 menor margen</h6>
+      <div class="graf"><canvas id="graficoTopMenor" role="img" aria-label="Las 15 marcas con menor margen"></canvas></div></div></div>
+    <div class="col-12"><div class="card card-body">
+      <h6 class="text-success mb-2">Las 20 marcas más vendidas: ventas y margen</h6>
+      <div class="graf"><canvas id="graficoDetalle" role="img" aria-label="Ventas y margen de las 20 marcas más vendidas"></canvas></div></div></div>
+  </div>
+  {% endif %}
 </div>
+
+<datalist id="dl-marcas">{% for m in lista_marcas %}<option value="{{ m }}">{% endfor %}</datalist>
+<datalist id="dl-vendedores">{% for v in lista_vendedores %}<option value="{{ v }}">{% endfor %}</datalist>
 {% endblock %}
 
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-
 <script>
-// Gráfico combinado (ventas + margen)
-new Chart(document.getElementById('graficoDetalle').getContext('2d'), {
-    type: 'bar',
-    data: {
-        labels: [{% for r in detalle %}'{{ r.Marca }}',{% endfor %}],
-        datasets: [
-            {
-                label: 'Ventas Totales (C$)',
-                data: [{% for r in detalle %}{{ r.VentasTotales or 0 }},{% endfor %}],
-                backgroundColor: 'rgba(25, 135, 84, 0.7)',
-                borderColor: 'rgba(25, 135, 84, 1)',
-                borderWidth: 1
-            },
-            {
-                label: 'Margen (%)',
-                data: [{% for r in detalle %}{{ r.MargenPorcentaje or 0 }},{% endfor %}],
-                borderColor: 'rgba(255, 193, 7, 1)',
-                backgroundColor: 'rgba(255, 193, 7, 0.2)',
-                borderWidth: 2,
-                type: 'line',
-                yAxisID: 'y1',
-                tension: 0.4
-            }
-        ]
+(() => {
+  const VERDE = '#027266', NARANJA = '#FE6412', ROJO = '#b42318';
+  const dinero = (n) => 'C$ ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-    },
-    options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom' } },
-        scales: {
-            y: { beginAtZero: true, title: { display: true, text: 'Ventas Totales (C$)' } },
-            y1: { beginAtZero: true, position: 'right', title: { display: true, text: 'Margen (%)' }, grid: { drawOnChartArea: false } }
-        }
-    }
-});
+  // Pestañas: recordar la vista en el filtro y en el enlace
+  document.querySelectorAll('[data-vista]').forEach(b => b.addEventListener('shown.bs.tab', () => {
+    document.getElementById('vista').value = b.dataset.vista;
+    const u = new URL(location.href); u.searchParams.set('vista', b.dataset.vista); history.replaceState(null, '', u);
+  }));
 
-// Descargar bloque
-document.getElementById("btnDescargarDetalle").addEventListener("click", () => {
-    const bloque = document.querySelector("table");
-    html2canvas(bloque).then(canvas => {
-        const link = document.createElement("a");
-        link.download = "reporte_marcas.png";
-        link.href = canvas.toDataURL("image/png");
-        link.click();
+  // Abrir / cerrar grupos
+  function alternar(grupo, abrir) {
+    abrir = abrir ?? grupo.getAttribute('aria-expanded') !== 'true';
+    grupo.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    grupo.classList.toggle('abierto', abrir);
+    grupo.parentElement.querySelectorAll('tr.hijo').forEach(tr => tr.hidden = !abrir);
+  }
+  document.querySelectorAll('tr.grupo').forEach(g => {
+    g.addEventListener('click', () => alternar(g));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(g); } });
+  });
+  document.querySelectorAll('.todos').forEach(b => b.addEventListener('click', () =>
+    b.closest('.tab-pane').querySelectorAll('tr.grupo').forEach(g => alternar(g, b.dataset.abrir === '1'))));
+  {% if f.marca or f.vendedor %}document.querySelectorAll('tr.grupo').forEach(g => alternar(g, true));{% endif %}
+
+  // Buscar en la tabla
+  document.getElementById('buscar').addEventListener('input', e => {
+    const q = e.target.value.trim().toUpperCase();
+    document.querySelectorAll('[data-buscar]').forEach(el => el.hidden = q && !el.dataset.buscar.includes(q));
+  });
+
+  // Imagen de la tabla visible
+  document.getElementById('btnDescargarDetalle').addEventListener('click', () => {
+    const tabla = document.querySelector('.tab-pane.active table');
+    html2canvas(tabla).then(canvas => {
+      const a = document.createElement('a');
+      a.download = 'reporte_marcas.png'; a.href = canvas.toDataURL('image/png'); a.click();
     });
-});
-// Gráfico Top 15 mayor margen (horizontal)
-new Chart(document.getElementById('graficoTopMayor').getContext('2d'), {
-    type: 'bar',
-    data: {
-        labels: [{% for r in top_mayor %}'{{ r.Marca }}',{% endfor %}],
-        datasets: [{
-            label: 'Margen (%)',
-            data: [{% for r in top_mayor %}{{ r.MargenPorcentaje or 0 }},{% endfor %}],
-            backgroundColor: 'rgba(25, 135, 84, 0.7)',
-            borderColor: 'rgba(25, 135, 84, 1)',
-            borderWidth: 1
-        }]
-    },
-    options: {
-        indexAxis: 'y', // orientación horizontal
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-            x: { beginAtZero: true, title: { display: true, text: 'Margen (%)' } },
-            y: { title: { display: true, text: 'Marca' } }
-        }
-    }
-});
+  });
 
-// Gráfico Top 15 menor margen (horizontal)
-new Chart(document.getElementById('graficoTopMenor').getContext('2d'), {
+  {% if detalle %}
+  const mayor = {{ top_mayor|map(attribute='marca')|list|tojson }}, mayorM = {{ top_mayor|map(attribute='margen')|list|tojson }};
+  const menor = {{ top_menor|map(attribute='marca')|list|tojson }}, menorM = {{ top_menor|map(attribute='margen')|list|tojson }};
+  const top20 = {{ detalle[:20]|map(attribute='marca')|list|tojson }};
+  const top20V = {{ detalle[:20]|map(attribute='ventas')|list|tojson }}, top20M = {{ detalle[:20]|map(attribute='margen')|list|tojson }};
+  const horizontal = (id, etiquetas, datos, color) => new Chart(document.getElementById(id), {
     type: 'bar',
-    data: {
-        labels: [{% for r in top_menor %}'{{ r.Marca }}',{% endfor %}],
-        datasets: [{
-            label: 'Margen (%)',
-            data: [{% for r in top_menor %}{{ r.MargenPorcentaje or 0 }},{% endfor %}],
-            backgroundColor: 'rgba(220, 53, 69, 0.7)',
-            borderColor: 'rgba(220, 53, 69, 1)',
-            borderWidth: 1
-        }]
-    },
-    options: {
-        indexAxis: 'y', // orientación horizontal
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-            x: { beginAtZero: true, title: { display: true, text: 'Margen (%)' } },
-            y: { title: { display: true, text: 'Marca' } }
-        }
-    }
-});
-
+    data: { labels: etiquetas, datasets: [{ label: 'Margen (%)', data: datos, backgroundColor: color, borderRadius: 3 }] },
+    options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },
+               tooltip: { callbacks: { label: c => ` ${c.parsed.x.toFixed(1)}%` } } },
+               scales: { x: { beginAtZero: true, ticks: { callback: v => v + '%' } } } }
+  });
+  horizontal('graficoTopMayor', mayor, mayorM, VERDE);
+  horizontal('graficoTopMenor', menor, menorM, ROJO);
+  new Chart(document.getElementById('graficoDetalle'), {
+    type: 'bar',
+    data: { labels: top20, datasets: [
+      { label: 'Ventas (C$)', data: top20V, backgroundColor: VERDE, borderRadius: 3, order: 2 },
+      { label: 'Margen (%)', data: top20M, type: 'line', borderColor: NARANJA, backgroundColor: NARANJA, yAxisID: 'y1', tension: .3, order: 1 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' },
+               tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y1' ? ` Margen ${c.parsed.y.toFixed(1)}%` : ` ${dinero(c.parsed.y)}` } } },
+               scales: { y: { beginAtZero: true, ticks: { callback: v => (v / 1e6).toLocaleString('en-US') + ' M' } },
+                         y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: v => v + '%' } } } }
+  });
+  {% endif %}
+})();
 </script>
-
-
-<style>
-.compact-table td, .compact-table th {
-  padding: 0.25rem 0.4rem;
-  font-size: 0.8rem;
-}
-</style>
 {% endblock %}
-
-
-
-
-
-
-
-
