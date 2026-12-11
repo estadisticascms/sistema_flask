@@ -39,7 +39,7 @@
 </style>
 
 {% set base = {'margen_bajo': f.margen_bajo, 'margen_alto': f.margen_alto, 'precio': f.precio, 'meses': f.meses, 'tc': f.tc, 'marca': f.marca, 'q': f.q} %}
-{% set params = dict(base, vista=f.vista) %}
+{% set params = dict(base, vista=f.vista, estado=f.estado) %}
 {% set ref = precios[f.precio - 1] %}
 <div class="dash rp container-fluid px-3 mt-2">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
@@ -48,8 +48,13 @@
       <div class="text-muted small">Productos con existencia. Margen sobre la venta con {{ ref }} y el último costo:
         (precio − costo) ÷ precio. Precios del catálogo en U$ × TC {{ f.tc }}.</div>
     </div>
-    <a class="btn btn-verde btn-sm" href="{{ url_for('revision_precios.descargar_excel', **params) }}">
-      <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Descargar Excel · {{ vistas[f.vista]|lower }}</a>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-verde btn-sm" href="{{ url_for('revision_precios.descargar_excel', **dict(base, vista='todos')) }}"
+         title="Todos los productos con existencia, sin filtrar por margen, agrupados en sin venta, lento y vendidos">
+        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Excel: todos los productos ({{ "{:,}".format(d.todos|length) }})</a>
+      {% if f.vista != 'todos' or f.estado %}<a class="btn btn-outline-success btn-sm" href="{{ url_for('revision_precios.descargar_excel', **params) }}">
+        <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Excel: {{ vistas[f.vista]|lower }}{% if f.estado %} · {{ estados[f.estado][0]|lower }}{% endif %} ({{ "{:,}".format(total) }})</a>{% endif %}
+    </div>
   </div>
 
   {# ---------- Criterios ---------- #}
@@ -92,6 +97,19 @@
       <div class="sub">de esos productos, a costo promedio</div></div></div>
     <div class="col-12 col-lg"><div class="card kpi"><div class="etiqueta">Sin costo o sin {{ ref }}</div><div class="valor text-muted">{{ "{:,}".format(d.sin_datos) }}</div>
       <div class="sub">no se puede calcular el margen</div></div></div>
+  </div>
+
+  {# ---------- Por estado de venta (de la pestaña elegida) ---------- #}
+  <div class="row g-2 mb-3">
+    {% for k, (etiqueta, titulo) in estados.items() %}{% set e = estados_lista[k] %}
+    <div class="col-12 col-md-4"><a class="card kpi text-decoration-none h-100 {{ 'border-success' if f.estado == k }}" style="{{ 'box-shadow: inset 0 0 0 2px var(--credito)' if f.estado == k }}"
+       href="{{ url_for('revision_precios.reporte', **dict(base, vista=f.vista, estado=('' if f.estado == k else k))) }}">
+      <div class="franja" style="background: {{ {'sin_venta': '#b42318', 'lento': '#eab308', 'vendido': 'var(--credito)'}[k] }}"></div>
+      <div class="etiqueta">{{ titulo.split('. ', 1)[1].split(' (')[0]|capitalize }}</div>
+      <div class="valor">{{ "{:,}".format(e.productos) }} <small class="text-muted fs-6">productos</small></div>
+      <div class="sub">C$ {{ "{:,.0f}".format(e.valor) }} al costo · {{ "{:,.0f}".format(e.existencia) }} unid.{% if k == 'lento' %} · sin venta en {{ f.meses }} meses{% elif k == 'vendido' %} · {{ "{:,.0f}".format(e.unidades) }} vendidas en {{ f.meses }} meses{% endif %}</div>
+      <div class="sub" style="color: var(--credito)">{{ 'Quitar filtro' if f.estado == k else 'Ver solo estos' }} · en «{{ vistas[f.vista] }}»</div></a></div>
+    {% endfor %}
   </div>
 
   <ul class="nav tabs-rp border-bottom mb-2">

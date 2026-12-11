@@ -49,7 +49,20 @@ def leer_filtros(args):
             "precio": int(numero(args.get("precio"), 1, 1, 4)),
             "meses": meses if meses in MESES_SIN_VENTA else 6,
             "tc": numero(args.get("tc"), TC_DEFECTO, 1, 1000),
-            "marca": (args.get("marca") or "").strip(), "q": (args.get("q") or "").strip()}
+            "marca": (args.get("marca") or "").strip(), "q": (args.get("q") or "").strip(),
+            "estado": args.get("estado") if args.get("estado") in ESTADOS else ""}
+
+
+def resumen_estados(filas):
+    """Por estado de venta: productos, existencia, unidades vendidas en el período y costo total de la existencia."""
+    r = {k: {"productos": 0, "existencia": 0.0, "unidades": 0.0, "valor": 0.0} for k in ESTADOS}
+    for x in filas:
+        e = r[x["estado"]]
+        e["productos"] += 1
+        e["existencia"] += x["existencia"]
+        e["unidades"] += x["unidades"]
+        e["valor"] += x["valor"]
+    return r
 
 
 def calcular(f):
@@ -164,7 +177,8 @@ def calcular(f):
 def reporte():
     f = leer_filtros(request.args)
     d = calcular(f)
-    filas = d[f["vista"]]
+    estados_lista = resumen_estados(d[f["vista"]])
+    filas = [x for x in d[f["vista"]] if not f["estado"] or x["estado"] == f["estado"]]
     paginas = max(1, -(-len(filas) // POR_PAGINA))
     try:
         pagina = min(max(1, int(request.args.get("pagina", 1))), paginas)
@@ -177,7 +191,7 @@ def reporte():
         pagina=pagina, paginas=paginas, desde=(pagina - 1) * POR_PAGINA,
         negativos=sum(1 for x in bajo if x["margen"] < 0),
         bajo_con_venta=sum(1 for x in bajo if x["unidades"] > 0),
-        dudosos=sum(1 for x in filas if x["dudoso"]),
+        dudosos=sum(1 for x in filas if x["dudoso"]), estados_lista=estados_lista,
         valor_alto=sum(x["valor"] for x in d["alto"]))
 
 
@@ -274,15 +288,60 @@ def hoja(ws, f, d, vista):
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
 
+def hoja_resumen(wb, f, d, vista):
+    """Primera hoja: cuántos productos hay sin venta, lentos y vendidos, con su existencia y costo."""
+    ws = wb.create_sheet("Resumen por estado", 0)
+    wb.active = 0
+    ws["A1"] = f"Revisión de precios · {VISTAS[vista].lower()} · resumen por estado de venta"
+    ws["A1"].font = Font(bold=True, size=14, color=VERDE)
+    ws["A2"] = (f"Sin venta = nunca se vendió · Lento = se vendió antes pero no en los últimos {f['meses']} meses · "
+                f"Se vende = con venta en el período ({d['corte'] + timedelta(days=1):%d/%m/%Y} al {d['fin']:%d/%m/%Y})")
+    ws["A2"].font = Font(size=9, color="52514E")
+    columnas = [("Estado", 34), ("Productos", 12), ("% de productos", 12), ("Existencia (unid.)", 15),
+                ("Venta período (unid.)", 15), ("Costo total existencia C$", 20), ("% del costo", 12)]
+    for i, (nombre, ancho) in enumerate(columnas, start=1):
+        c = ws.cell(row=4, column=i, value=nombre)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor=NARANJA if nombre == "Productos" else VERDE)
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+    ws.row_dimensions[4].height = 32
+    r = resumen_estados(d[vista])
+    n = 5
+    for k, (etiqueta, titulo) in ESTADOS.items():
+        e = r[k]
+        ws.cell(row=n, column=1, value=titulo.split(". ", 1)[1].split(" (")[0].capitalize() + f" ({etiqueta})")
+        ws.cell(row=n, column=2, value=e["productos"]).number_format = "#,##0"
+        ws.cell(row=n, column=3, value=f"=IF($B$8=0,0,B{n}/$B$8)").number_format = "0.0%"
+        ws.cell(row=n, column=4, value=e["existencia"]).number_format = "#,##0.##"
+        ws.cell(row=n, column=5, value=e["unidades"]).number_format = "#,##0.##"
+        ws.cell(row=n, column=6, value=round(e["valor"], 2)).number_format = "#,##0.00"
+        ws.cell(row=n, column=7, value=f"=IF($F$8=0,0,F{n}/$F$8)").number_format = "0.0%"
+        n += 1
+    ws.cell(row=n, column=1, value="TOTAL")
+    for col, fmt in ((2, "#,##0"), (4, "#,##0.##"), (5, "#,##0.##"), (6, "#,##0.00")):
+        letra = get_column_letter(col)
+        ws.cell(row=n, column=col, value=f"=SUM({letra}5:{letra}{n - 1})").number_format = fmt
+    ws.cell(row=n, column=3, value=1).number_format = "0.0%"
+    ws.cell(row=n, column=7, value=1).number_format = "0.0%"
+    for col in range(1, 8):
+        ws.cell(row=n, column=col).font = Font(bold=True, color=NARANJA)
+    if f["estado"]:
+        ws.cell(row=n + 2, column=1, value=f"La hoja de detalle trae solo: {ESTADOS[f['estado']][0]}.").font = Font(italic=True, color="52514E")
+
+
 @revision_precios_bp.route("/revision_precios/excel")
 @requiere_acceso("revision_precios")
 def descargar_excel():
     f = leer_filtros(request.args)
     d = calcular(f)
     wb = Workbook()
+    if f["estado"]:
+        d = {**d, f["vista"]: [x for x in d[f["vista"]] if x["estado"] == f["estado"]]}
     hoja(wb.active, f, d, f["vista"])
     wb.active.title = {"bajo": f"Margen hasta {f['margen_bajo']:g}%", "alto": f"Sin mov. margen > {f['margen_alto']:g}%",
                        "todos": "Todos los productos"}[f["vista"]]
+    hoja_resumen(wb, f, d, f["vista"])
     salida = io.BytesIO()
     wb.save(salida)
     salida.seek(0)
