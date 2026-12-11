@@ -115,7 +115,8 @@
               <td class="num">{{ margen(r.margen) }}</td>
               <td class="num">{{ r.clientes }}</td>
               <td class="principal">{% if r.principal %}{{ r.principal.vendedor }} <span class="meta">({{ "{:,.0f}".format(r.principal.de_marca) }}%)</span>{% endif %}</td>
-              <td class="num">{{ r.vendedores|length }}</td>
+              <td class="num" title="{% for v in r.vendedores %}{{ v.vendedor }} {{ '{:,.1f}'.format(v.de_marca) }}%{{ '\n' if not loop.last }}{% endfor %}"
+                  style="cursor: help; text-decoration: underline dotted">{{ r.vendedores|length }}</td>
             </tr>
             {% else %}
             <tr><td colspan="10" class="text-center text-muted py-4">No hay ventas con estos filtros.</td></tr>

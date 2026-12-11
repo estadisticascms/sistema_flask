@@ -163,7 +163,7 @@ def excel_top_marcas():
             c.font, c.fill, c.border = blanco, fondo_verde, borde
             c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             ws.column_dimensions[get_column_letter(i)].width = ancho
-        ws.row_dimensions[fila].height = 32
+        ws.row_dimensions[fila].height = 45
 
     def escribir(ws, fila, valores, formatos, fuente=None, relleno=None, nivel=0):
         for i, (v, fmt) in enumerate(zip(valores, formatos), start=1):
@@ -197,18 +197,21 @@ def excel_top_marcas():
     ws = wb.active
     ws.title = "Marcas"
     cols = [("#", 5), ("Marca", 28), ("Ventas C$", 17), ("Unidades", 11), ("Costo C$", 17), ("Ganancia C$", 17), ("Margen %", 10),
-            ("% de la venta", 10), ("Clientes", 9), ("Vendedores", 10), ("Vendedor principal", 30), ("% del principal en la marca", 12)]
+            ("% de la venta", 11), ("Clientes", 11), ("Nº de vendedores", 11), ("Vendedor principal", 30), ("% del principal", 12),
+            ("Todos los vendedores de la marca (% de la venta de la marca)", 90)]
     encabezado(ws, "VENTAS POR MARCA", cols)
     fila = 5
     for n, x in enumerate(d["detalle"], start=1):
         p = x["principal"]
         escribir(ws, fila, [n, x["marca"], x["ventas"], x["unidades"], x["costo"], f"=C{fila}-E{fila}", f"=IF(C{fila}=0,0,F{fila}/C{fila}*100)",
-                            x["participacion"], x["clientes"], len(x["vendedores"]), p["vendedor"] if p else "", p["de_marca"] if p else 0],
-                 [None, None, fmt_c, fmt_n, fmt_c, fmt_c, fmt_p, fmt_p, fmt_n, fmt_n, None, fmt_p])
+                            x["participacion"], x["clientes"], len(x["vendedores"]), p["vendedor"] if p else "", p["de_marca"] if p else 0,
+                            " · ".join(f"{y['vendedor']} {y['de_marca']:.1f}%" for y in x["vendedores"])],
+                 [None, None, fmt_c, fmt_n, fmt_c, fmt_c, fmt_p, fmt_p, fmt_n, fmt_n, None, fmt_p, None])
+        ws.cell(fila, 13).alignment = Alignment(wrap_text=True, vertical="top")
         fila += 1
     if d["detalle"]:
         fila_total(ws, fila, 3, 5, fila - 1, [3, 4, 5, 6], 7, 6, [(8, f"=SUBTOTAL(9,H5:H{fila - 1})", fmt_p)])
-        ws.auto_filter.ref = f"A4:L{fila - 1}"
+        ws.auto_filter.ref = f"A4:M{fila - 1}"
     ws.freeze_panes = "C5"
 
     # Hoja 2: marca -> vendedores (agrupado, se puede contraer)
