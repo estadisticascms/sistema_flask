@@ -65,8 +65,8 @@
   #reporte .prod .d .n2 { font-size: .7rem; color: #8a8984; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #reporte .prod .un { font-weight: 800; color: #027266; white-space: nowrap; width: 78px; text-align: right; }
   #reporte .prod .vt { font-size: .72rem; color: #52514e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-  /* Mercadería nueva por agotarse: recuadro naranja para que resalte en la imagen */
-  #reporte .nuevos { margin-top: 18px; border: 2px solid #FE6412; border-radius: 12px; overflow: hidden; background: #fff8f3; }
+  /* Mercadería por agotarse: recuadro naranja para que resalte en la imagen */
+  #reporte .nuevos { margin-bottom: 14px; border: 2px solid #FE6412; border-radius: 12px; overflow: hidden; background: #fff8f3; }
   #reporte .nuevos .alerta { background: #FE6412; color: #1f1f1d; padding: 9px 14px; display: flex; align-items: center; gap: 12px; }
   #reporte .nuevos .alerta i { font-size: 1.7rem; line-height: 1; }
   #reporte .nuevos .a1 { font-size: 1.15rem; font-weight: 800; line-height: 1.15; }
@@ -114,6 +114,27 @@
     </div>
 
     <div class="cuerpo">
+      {% if r.nuevos %}
+      <div class="nuevos">
+        <div class="alerta"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+          <div><div class="a1">¡Mercadería por agotarse!</div>
+            <div class="a2">Ingresó en los últimos {{ r.nuevos_dias }} días y ya casi no queda · al {{ r.nuevos_al.strftime('%d/%m/%Y') }}</div></div></div>
+        {% for p in r.nuevos %}
+        <div class="prod">
+          <div class="d"><div class="parte">{{ p.numero_parte or 'Sin nº de parte' }} <span>{{ p.marca or 'sin marca' }}</span></div>
+            <div class="n1">{{ p.descripcion }}</div>
+            <div class="det">Ingresó {{ p.ingreso.strftime('%d/%m') }}{% if p.primera_vez %} (primera vez){% endif %}: {{ u(p.ingresado) }} · vendidas <strong>{{ u(p.vendido) }}</strong> a {{ p.clientes }} clientes</div></div>
+          <div class="estado">
+            {% if p.queda > 0 %}<span class="et poco">Quedan {{ u(p.queda) }}</span>
+            <span class="dd"><strong>para ~{{ p.dias }} día{{ 's' if p.dias != 1 }}</strong></span>
+            <span class="dd">{{ p.bodegas[0][0] }}{% if p.bodegas|length > 1 %} y {{ p.bodegas|length - 1 }} más{% endif %}</span>
+            {% else %}<span class="et cero">AGOTADO</span>{% endif %}</div>
+        </div>
+        {% endfor %}
+        <div class="nota">Comprados por {{ r.nuevos_clientes }} clientes o más, por unidades vendidas desde el ingreso. «Quedan» = existencia actual; días al ritmo de venta desde el ingreso.</div>
+      </div>
+      {% endif %}
+
       {% if not r.filas %}
         <div class="alert alert-warning mb-0">No hay ventas por producto cargadas para este mes.</div>
       {% else %}
@@ -197,27 +218,6 @@
         {% endfor %}
       </div>
       {% endif %}
-      {% endif %}
-
-      {% if r.nuevos %}
-      <div class="nuevos">
-        <div class="alerta"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-          <div><div class="a1">¡Mercadería nueva por agotarse!</div>
-            <div class="a2">Ingresó en los últimos {{ r.nuevos_dias }} días y ya casi no queda · al {{ r.nuevos_al.strftime('%d/%m/%Y') }}</div></div></div>
-        {% for p in r.nuevos %}
-        <div class="prod">
-          <div class="d"><div class="parte">{{ p.numero_parte or 'Sin nº de parte' }} <span>{{ p.marca or 'sin marca' }}</span></div>
-            <div class="n1">{{ p.descripcion }}</div>
-            <div class="det">Ingresó {{ p.ingreso.strftime('%d/%m') }}{% if p.primera_vez %} (primera vez){% endif %}: {{ u(p.ingresado) }} · vendidas <strong>{{ u(p.vendido) }}</strong> a {{ p.clientes }} clientes</div></div>
-          <div class="estado">
-            {% if p.queda > 0 %}<span class="et poco">Quedan {{ u(p.queda) }}</span>
-            <span class="dd"><strong>para ~{{ p.dias }} día{{ 's' if p.dias != 1 }}</strong></span>
-            <span class="dd">{{ p.bodegas[0][0] }}{% if p.bodegas|length > 1 %} y {{ p.bodegas|length - 1 }} más{% endif %}</span>
-            {% else %}<span class="et cero">AGOTADO</span>{% endif %}</div>
-        </div>
-        {% endfor %}
-        <div class="nota">Comprados por {{ r.nuevos_clientes }} clientes o más, por unidades vendidas desde el ingreso. «Quedan» = existencia actual; días al ritmo de venta desde el ingreso.</div>
-      </div>
       {% endif %}
     </div>
     <div class="pie"><span>Cantidades vendidas en facturas no anuladas. Productos = códigos distintos. Cr = crédito, Co = contado. # mes = posición por unidades del mes.</span><span>Grupo Comersa · <span id="fechaImagen"></span></span></div>
