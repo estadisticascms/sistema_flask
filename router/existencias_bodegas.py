@@ -345,7 +345,7 @@ def excel():
     ws["A1"] = "Grupo Comersa · Existencias y costo por bodega"
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
     ws["A2"] = (f"{descripcion_filtros(f)} · Orden: {ORDENES[f['orden']][0]} · Precios del catálogo en C$ (U$ × TC {f['tc']:g}) · "
-                f"Última compra = último ingreso por orden de compra · Rotación: meses de existencia (todas las bodegas) ÷ venta mensual "
+                f"Valor total a Precio 1 = existencia × Precio 1 · Última compra = último ingreso por orden de compra · Rotación: meses de existencia (todas las bodegas) ÷ venta mensual "
                 f"de 12 meses; se vende < {MESES_LENTO}, lento {MESES_LENTO}–{MESES_MUY_LENTO}, muy lento ≥ {MESES_MUY_LENTO} · "
                 f"Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
@@ -354,7 +354,7 @@ def excel():
                          ("Familia", 22), ("Subfamilia", 24), ("Unidad", 8), ("Bodegas", 44), ("Existencia", 11), ("Costo unitario C$", 14),
                          ("Costo total C$", 16), ("Última compra", 12), ("Origen", 14), ("Última venta", 12),
                          ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12),
-                         ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11)])
+                         ("Valor total a Precio 1 C$", 17), ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11)])
     clase, equivalencias = clasificacion()
     for n, x in enumerate(filas, start=ft + 1):
         codigo = str(x["codigo"]).strip()
@@ -371,33 +371,41 @@ def excel():
         ws.cell(row=n, column=16, value=x["ultima_venta"]).number_format = "dd/mm/yyyy"
         for k, precio in enumerate(x["precios"]):
             ws.cell(row=n, column=17 + k, value=round(precio, 2) if precio else None).number_format = "#,##0.00"
-        c = ws.cell(row=n, column=21, value=ROTACION[x["rotacion"]] + (" (compra reciente)" if x["compra_reciente"] else ""))
+        # Existencia valorada al precio de primera (Precio 1); vacío si el catálogo no tiene precio
+        ws.cell(row=n, column=21, value=f"=ROUND(K{n}*Q{n},2)" if x["precios"][0] else None).number_format = "#,##0.00"
+        c = ws.cell(row=n, column=22, value=ROTACION[x["rotacion"]] + (" (compra reciente)" if x["compra_reciente"] else ""))
         c.font = Font(bold=True, color={"se_vende": VERDE, "lento": "854D0E", "muy_lento": "9A3412", "sin_venta": "B42318"}[x["rotacion"]])
-        ws.cell(row=n, column=22, value=round(x["meses_existencia"], 1) if x["meses_existencia"] is not None else None).number_format = "#,##0.0"
-        ws.cell(row=n, column=23, value=round(x["venta_mensual"], 2)).number_format = "#,##0.##"
+        ws.cell(row=n, column=23, value=round(x["meses_existencia"], 1) if x["meses_existencia"] is not None else None).number_format = "#,##0.0"
+        ws.cell(row=n, column=24, value=round(x["venta_mensual"], 2)).number_format = "#,##0.##"
     if filas:
         tot = ft + len(filas) + 1
         ws.cell(row=tot, column=1, value=f"Total · {len(filas):,} productos").font = Font(bold=True)
-        for col, formato in ((11, "#,##0.##"), (13, "#,##0.00")):
+        for col, formato in ((11, "#,##0.##"), (13, "#,##0.00"), (21, "#,##0.00")):
             letra = get_column_letter(col)
             c = ws.cell(row=tot, column=col, value=f"=SUM({letra}{ft + 1}:{letra}{tot - 1})")
             c.font = Font(bold=True)
             c.number_format = formato
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
-    ws.auto_filter.ref = f"A{ft}:W{ft + max(len(filas), 1)}"
+    ws.auto_filter.ref = f"A{ft}:X{ft + max(len(filas), 1)}"
 
     hoja = wb.create_sheet("Por bodega")
-    encabezados(hoja, 1, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11)])
+    encabezados(hoja, 1, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11),
+                          ("Valor a Precio 1 C$", 18)])
+    valor_precio1 = {}
+    for x in filas:
+        for b, cant in x["detalle"]:
+            valor_precio1[b] = valor_precio1.get(b, 0) + cant * round(x["precios"][0] or 0, 2)
     for n, b in enumerate(por_bodega, start=2):
         celda_texto(hoja, n, 1, b["bodega"])
         hoja.cell(row=n, column=2, value=b["productos"]).number_format = "#,##0"
         hoja.cell(row=n, column=3, value=b["unidades"]).number_format = "#,##0.##"
         hoja.cell(row=n, column=4, value=b["costo"]).number_format = "#,##0.00"
         hoja.cell(row=n, column=5, value=b["pct"] / 100).number_format = "0.0%"
+        hoja.cell(row=n, column=6, value=round(valor_precio1.get(b["bodega"], 0), 2)).number_format = "#,##0.00"
     if por_bodega:
         tot = len(por_bodega) + 2
         hoja.cell(row=tot, column=1, value="Total").font = Font(bold=True)
-        for col, formato in ((3, "#,##0.##"), (4, "#,##0.00")):
+        for col, formato in ((3, "#,##0.##"), (4, "#,##0.00"), (6, "#,##0.00")):
             letra = get_column_letter(col)
             c = hoja.cell(row=tot, column=col, value=f"=SUM({letra}2:{letra}{tot - 1})")
             c.font = Font(bold=True)
