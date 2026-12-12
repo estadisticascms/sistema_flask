@@ -65,6 +65,21 @@
   #reporte .prod .d .n2 { font-size: .7rem; color: #8a8984; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #reporte .prod .un { font-weight: 800; color: #027266; white-space: nowrap; width: 78px; text-align: right; }
   #reporte .prod .vt { font-size: .72rem; color: #52514e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  /* Mercadería nueva por agotarse: recuadro naranja para que resalte en la imagen */
+  #reporte .nuevos { margin-top: 18px; border: 2px solid #FE6412; border-radius: 12px; overflow: hidden; background: #fff8f3; }
+  #reporte .nuevos .alerta { background: #FE6412; color: #1f1f1d; padding: 9px 14px; display: flex; align-items: center; gap: 12px; }
+  #reporte .nuevos .alerta i { font-size: 1.7rem; line-height: 1; }
+  #reporte .nuevos .a1 { font-size: 1.15rem; font-weight: 800; line-height: 1.15; }
+  #reporte .nuevos .a2 { font-size: .8rem; font-weight: 600; }
+  #reporte .nuevos .prod { padding: 8px 14px; border-bottom: 1px solid #ffd2b8; }
+  #reporte .nuevos .parte { font-size: 1.05rem; font-weight: 800; color: #027266; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reporte .nuevos .parte span { font-size: .75rem; font-weight: 600; color: #52514e; }
+  #reporte .nuevos .det { font-size: .75rem; color: #52514e; }
+  #reporte .nuevos .estado { text-align: right; flex-shrink: 0; width: 160px; line-height: 1.25; }
+  #reporte .nuevos .et { display: inline-block; font-weight: 800; font-size: 1rem; border-radius: 8px; padding: 3px 10px; white-space: nowrap; }
+  #reporte .nuevos .et.cero { background: #b42318; color: #fff; } #reporte .nuevos .et.poco { background: #FE6412; color: #1f1f1d; }
+  #reporte .nuevos .dd { display: block; font-size: .75rem; color: #52514e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reporte .nuevos .nota { font-size: .68rem; color: #6b6a66; padding: 6px 14px 8px; }
   #reporte .pie { font-size: .72rem; color: #8a8984; padding: 6px 18px 12px; display: flex; justify-content: space-between; gap: 8px; }
   .controles { max-width: 620px; margin: 0 auto 10px; }
   .controles .btn:focus-visible, .controles a:focus-visible { outline: 3px solid #FE6412; outline-offset: 2px; box-shadow: none; }
@@ -182,6 +197,27 @@
         {% endfor %}
       </div>
       {% endif %}
+      {% endif %}
+
+      {% if r.nuevos %}
+      <div class="nuevos">
+        <div class="alerta"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+          <div><div class="a1">¡Mercadería nueva por agotarse!</div>
+            <div class="a2">Ingresó en los últimos {{ r.nuevos_dias }} días y ya casi no queda · al {{ r.nuevos_al.strftime('%d/%m/%Y') }}</div></div></div>
+        {% for p in r.nuevos %}
+        <div class="prod">
+          <div class="d"><div class="parte">{{ p.numero_parte or 'Sin nº de parte' }} <span>{{ p.marca or 'sin marca' }}</span></div>
+            <div class="n1">{{ p.descripcion }}</div>
+            <div class="det">Ingresó {{ p.ingreso.strftime('%d/%m') }}{% if p.primera_vez %} (primera vez){% endif %}: {{ u(p.ingresado) }} · vendidas <strong>{{ u(p.vendido) }}</strong> a {{ p.clientes }} clientes</div></div>
+          <div class="estado">
+            {% if p.queda > 0 %}<span class="et poco">Quedan {{ u(p.queda) }}</span>
+            <span class="dd"><strong>para ~{{ p.dias }} día{{ 's' if p.dias != 1 }}</strong></span>
+            <span class="dd">{{ p.bodegas[0][0] }}{% if p.bodegas|length > 1 %} y {{ p.bodegas|length - 1 }} más{% endif %}</span>
+            {% else %}<span class="et cero">AGOTADO</span>{% endif %}</div>
+        </div>
+        {% endfor %}
+        <div class="nota">Comprados por {{ r.nuevos_clientes }} clientes o más, por unidades vendidas desde el ingreso. «Quedan» = existencia actual; días al ritmo de venta desde el ingreso.</div>
+      </div>
       {% endif %}
     </div>
     <div class="pie"><span>Cantidades vendidas en facturas no anuladas. Productos = códigos distintos. Cr = crédito, Co = contado. # mes = posición por unidades del mes.</span><span>Grupo Comersa · <span id="fechaImagen"></span></span></div>

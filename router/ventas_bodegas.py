@@ -271,6 +271,10 @@ def reporte_ventas_bodega():
         unidades_dia, unidades_mes = r["dia_total"]["total"]["cantidad"], r["mes_total"]["total"]["cantidad"]
         r["promedio"] = unidades_mes / r["dias_mes"] if r["dias_mes"] else None
         r["vs_promedio"] = (unidades_dia / r["promedio"] - 1) * 100 if r["promedio"] and unidades_dia else None
+        # Mercadería nueva agotada o por agotarse: siempre a la última fecha cargada (la existencia es la actual)
+        from router.nuevos_agotarse import DIAS_NUEVO, MIN_CLIENTES, nuevos_por_agotarse   # aquí: esa cadena de módulos importa de este
+        r["nuevos"] = en_cache(("nuevos_agotarse", f["ultima"]), lambda: nuevos_por_agotarse(f["ultima"]), 120)
+        r["nuevos_dias"], r["nuevos_clientes"], r["nuevos_al"] = DIAS_NUEVO, MIN_CLIENTES, f["ultima"]
         return render_template("ventas_bodega_dia.html", dia=dia, anterior=anterior, siguiente=siguiente, r=r)
     datos = obtener_ventas_bodega(f)
     # El gráfico va en el orden fijo de las bodegas (como el reporte original); la tabla, por cantidad
