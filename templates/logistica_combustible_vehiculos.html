@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block title %}Vehículos · Logística{% endblock %}
+{% block content %}
+<div class="container-fluid mt-3 mb-4" style="max-width: 1100px">
+  {% include "_logistica_comb_nav.html" %}
+  {% set e = editar or {} %}
+  <div class="card mb-3" style="border-color: {{ '#FE6412' if editar else '#027266' }}"><div class="card-body py-2">
+    <h6 class="mb-2" style="color: {{ '#FE6412' if editar else '#027266' }}">{{ 'Editar ' ~ e.nombre if editar else 'Agregar vehículo' }}</h6>
+    <form method="post" action="{{ url_for('logistica_comb.vehiculo_guardar') }}" class="row g-2 align-items-end">
+      {% if editar %}<input type="hidden" name="id" value="{{ e.id }}">{% endif %}
+      <div class="col-12 col-md-3"><label class="form-label small mb-0" for="nombre">Nombre *</label>
+        <input id="nombre" name="nombre" class="form-control form-control-sm" required maxlength="60" value="{{ e.nombre or '' }}" placeholder="Moto Javier, K2700"></div>
+      <div class="col-6 col-md-2"><label class="form-label small mb-0" for="placa">Placa *</label>
+        <input id="placa" name="placa" class="form-control form-control-sm text-uppercase" required maxlength="20" value="{{ e.placa or '' }}"></div>
+      <div class="col-6 col-md-2"><label class="form-label small mb-0" for="tipo">Tipo</label>
+        <select id="tipo" name="tipo" class="form-select form-select-sm">{% for k, n in tipos.items() %}<option value="{{ k }}" {{ 'selected' if k == e.tipo }}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-0" for="mensajero">Mensajero asignado</label>
+        <input id="mensajero" name="mensajero" class="form-control form-control-sm" maxlength="80" list="lista-mensajeros" value="{{ e.mensajero or '' }}"></div>
+      <div class="col-6 col-md-2"><label class="form-label small mb-0" for="producto">Combustible</label>
+        <select id="producto" name="producto" class="form-select form-select-sm">{% for k, n in productos.items() %}<option value="{{ k }}" {{ 'selected' if k == e.producto }}>{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-12 col-md-6 d-flex flex-wrap gap-3">
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="odometro_funciona" name="odometro_funciona" value="1" {{ 'checked' if not editar or e.odometro_funciona }}>
+          <label class="form-check-label small" for="odometro_funciona">El odómetro funciona</label></div>
+        {% if editar %}<div class="form-check"><input class="form-check-input" type="checkbox" id="activo" name="activo" value="1" {{ 'checked' if e.activo }}>
+          <label class="form-check-label small" for="activo">Activo</label></div>{% endif %}
+      </div>
+      <div class="col-12 col-md-6 d-flex gap-2 justify-content-end">
+        {% if editar %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.vehiculos') }}">Cancelar</a>{% endif %}
+        <button class="btn btn-sm text-white" style="background: #027266"><i class="bi bi-check2" aria-hidden="true"></i> Guardar</button></div>
+    </form>
+  </div></div>
+  <datalist id="lista-mensajeros">{% for m in mensajeros %}<option value="{{ m }}">{% endfor %}</datalist>
+
+  <table class="table table-sm table-hover tabla-c">
+    <thead class="table-light"><tr><th>Vehículo</th><th>Placa</th><th>Tipo</th><th>Mensajero asignado</th><th>Combustible</th><th>Odómetro</th>
+      <th class="text-end">Último km</th><th>Última orden</th><th></th></tr></thead>
+    <tbody>{% for v in lista %}{% set u = ultimo.get(v.id) %}
+      <tr class="{{ 'text-muted' if not v.activo }}"><td class="fw-semibold">{{ v.nombre }}{% if not v.activo %} <span class="badge bg-secondary">inactivo</span>{% endif %}</td>
+        <td>{{ v.placa }}</td><td>{{ tipos[v.tipo] }}</td><td>{{ v.mensajero or '—' }}</td><td>{{ productos[v.producto] }}</td>
+        <td>{% if v.odometro_funciona %}Funciona{% else %}<span class="aviso">Dañado</span>{% endif %}</td>
+        <td class="text-end">{{ "{:,}".format(u.km) if u and u.km is not none else '—' }}</td>
+        <td>{{ u.fecha.strftime('%d/%m/%Y') if u else '—' }}</td>
+        <td class="text-end"><a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('logistica_comb.vehiculos', editar=v.id) }}" title="Editar"><i class="bi bi-pencil" aria-hidden="true"></i><span class="visually-hidden">Editar</span></a></td></tr>
+    {% else %}<tr><td colspan="9" class="text-muted small">Todavía no hay vehículos.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endblock %}

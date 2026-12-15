@@ -1,0 +1,140 @@
+{% extends "layout.html" %}
+{% block title %}Órdenes de combustible · Logística{% endblock %}
+{% macro c(v) %}{{ "{:,.2f}".format(v|float) if v is not none else '—' }}{% endmacro %}
+{% block content %}
+<div class="container-fluid mt-3 mb-4" style="max-width: 1300px">
+  {% include "_logistica_comb_nav.html" %}
+
+  {% if not vehiculos %}
+  <div class="alert alert-warning small">Primero agregue los vehículos en la pestaña <a href="{{ url_for('logistica_comb.vehiculos') }}">Vehículos</a>.</div>
+  {% else %}
+  {% set e = editar or {} %}
+  <div class="card mb-3" style="border-color: {{ '#FE6412' if editar else '#027266' }}">
+    <div class="card-body py-2">
+      <h6 class="mb-2" style="color: {{ '#FE6412' if editar else '#027266' }}">{{ 'Editar orden Nº ' ~ e.numero_orden if editar else 'Nueva orden de combustible' }}</h6>
+      <form method="post" action="{{ url_for('logistica_comb.orden_guardar') }}" enctype="multipart/form-data" class="row g-2 align-items-end" id="form-orden">
+        {% if editar %}<input type="hidden" name="id" value="{{ e.id }}">{% endif %}
+        <div class="col-6 col-md-2"><label class="form-label small mb-0" for="numero_orden">Nº de orden *</label>
+          <input id="numero_orden" name="numero_orden" class="form-control form-control-sm" required maxlength="20" value="{{ e.numero_orden or '' }}" placeholder="115455" autofocus></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0" for="fecha">Fecha *</label>
+          <input type="date" id="fecha" name="fecha" class="form-control form-control-sm" required max="{{ hoy.isoformat() }}" value="{{ (e.fecha or hoy).isoformat() }}"></div>
+        <div class="col-12 col-md-3"><label class="form-label small mb-0" for="vehiculo_id">Vehículo *</label>
+          <select id="vehiculo_id" name="vehiculo_id" class="form-select form-select-sm" required>
+            <option value="">— Escoja —</option>
+            {% for v in vehiculos if v.activo or v.id == e.vehiculo_id %}<option value="{{ v.id }}" {{ 'selected' if v.id == e.vehiculo_id }}>{{ v.nombre }} · {{ v.placa }}{{ '' if v.odometro_funciona else ' (sin odómetro)' }}</option>{% endfor %}
+          </select></div>
+        <div class="col-12 col-md-3"><label class="form-label small mb-0" for="mensajero">Mensajero que lo llevaba *</label>
+          <input id="mensajero" name="mensajero" class="form-control form-control-sm" required maxlength="80" list="lista-mensajeros" value="{{ e.mensajero or '' }}"></div>
+        <div class="col-12 col-md-2"><label class="form-label small mb-0" for="producto">Producto *</label>
+          <select id="producto" name="producto" class="form-select form-select-sm">{% for k, n in productos.items() %}<option value="{{ k }}" {{ 'selected' if k == e.producto }}>{{ n }}</option>{% endfor %}</select></div>
+
+        <div class="col-4 col-md-2"><label class="form-label small mb-0" for="litros">Litros</label>
+          <input id="litros" name="litros" type="number" step="0.001" min="0" class="form-control form-control-sm text-end" value="{{ e.litros if e.litros is not none else '' }}"></div>
+        <div class="col-4 col-md-2"><label class="form-label small mb-0" for="precio_litro">Precio por litro C$</label>
+          <input id="precio_litro" name="precio_litro" type="number" step="0.01" min="0" class="form-control form-control-sm text-end" value="{{ e.precio_litro if e.precio_litro is not none else '' }}"></div>
+        <div class="col-4 col-md-2"><label class="form-label small mb-0" for="monto">Total C$ *</label>
+          <input id="monto" name="monto" type="number" step="0.01" min="0" class="form-control form-control-sm text-end fw-bold" required value="{{ e.monto if e.monto is not none else '' }}"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0" for="km">Km del odómetro</label>
+          <input id="km" name="km" type="number" step="1" min="0" class="form-control form-control-sm text-end" value="{{ e.km if e.km is not none else '' }}">
+          <div class="form-text small mt-0" id="km-ayuda"></div></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0" for="gasolinera">Gasolinera</label>
+          <input id="gasolinera" name="gasolinera" class="form-control form-control-sm" maxlength="80" value="{{ e.gasolinera or gasolinera }}"></div>
+        <div class="col-12 col-md-2"><label class="form-label small mb-0" for="foto">Foto de la orden {{ '(cambiar)' if e.foto }}</label>
+          <input id="foto" name="foto" type="file" accept="image/*" class="form-control form-control-sm"></div>
+        <div class="col-12 col-md-8"><label class="form-label small mb-0" for="nota">Nota</label>
+          <input id="nota" name="nota" class="form-control form-control-sm" maxlength="200" value="{{ e.nota or '' }}"></div>
+        <div class="col-12 col-md-4 d-flex gap-2 justify-content-end">
+          {% if editar %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.ordenes') }}">Cancelar</a>{% endif %}
+          <button class="btn btn-sm text-white" style="background: #027266"><i class="bi bi-check2" aria-hidden="true"></i> Guardar orden</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+  <datalist id="lista-mensajeros">{% for m in mensajeros %}<option value="{{ m }}">{% endfor %}</datalist>
+
+  <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2">
+    <div><label class="form-label small mb-0" for="desde">Desde</label><input type="date" id="desde" name="desde" value="{{ desde.isoformat() }}" class="form-control form-control-sm"></div>
+    <div><label class="form-label small mb-0" for="hasta">Hasta</label><input type="date" id="hasta" name="hasta" value="{{ hasta.isoformat() }}" class="form-control form-control-sm"></div>
+    <div><label class="form-label small mb-0" for="f-veh">Vehículo</label>
+      <select id="f-veh" name="vehiculo" class="form-select form-select-sm"><option value="">Todos</option>{% for v in vehiculos %}<option value="{{ v.id }}" {{ 'selected' if v.id == vehiculo_f }}>{{ v.nombre }}</option>{% endfor %}</select></div>
+    <button class="btn btn-sm text-white" style="background: #027266">Ver</button>
+    {% for n, a, b in rangos %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.ordenes', desde=a, hasta=b, vehiculo=vehiculo_f) }}">{{ n }}</a>{% endfor %}
+  </form>
+
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <div class="kpi-s"><div class="e">Órdenes</div><div class="v">{{ total.ordenes }}</div></div>
+    <div class="kpi-s"><div class="e">Litros</div><div class="v">{{ "{:,.1f}".format(total.litros) }}</div></div>
+    <div class="kpi-s"><div class="e">Gasto</div><div class="v">C$ {{ c(total.monto) }}</div></div>
+    {% if total.avisos %}<div class="kpi-s" style="background: #fff1e8"><div class="e">Para revisar</div><div class="v" style="color: #b42318">{{ total.avisos }}</div></div>{% endif %}
+  </div>
+
+  <div class="table-responsive"><table class="table table-sm table-hover tabla-c">
+    <thead class="table-light"><tr><th>Fecha</th><th>Nº orden</th><th>Vehículo</th><th>Mensajero</th><th>Producto</th>
+      <th class="text-end">Litros</th><th class="text-end">Precio</th><th class="text-end">Total C$</th><th class="text-end">Km</th>
+      <th class="text-end" title="Km desde la orden anterior del mismo vehículo">Km recorridos</th><th></th></tr></thead>
+    <tbody>
+    {% for o in lista %}
+    <tr class="{{ 'text-decoration-line-through text-muted' if o.anulado }}">
+      <td class="text-nowrap">{{ o.fecha.strftime('%d/%m/%Y') }}</td>
+      <td class="text-nowrap fw-semibold">{{ o.numero_orden }}{% if o.foto %} <a href="{{ url_for('logistica_comb.orden_foto', id_=o.id) }}" target="_blank" title="Ver foto de la orden"><i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden">Foto</span></a>{% endif %}</td>
+      <td>{{ o.veh.nombre if o.veh }} <span class="text-muted small">{{ o.veh.placa if o.veh }}</span></td>
+      <td>{{ o.mensajero }}</td>
+      <td>{{ productos[o.producto] }}</td>
+      <td class="text-end">{{ "{:,.3f}".format(o.litros|float) if o.litros is not none else '—' }}</td>
+      <td class="text-end">{{ c(o.precio_litro) }}</td>
+      <td class="text-end fw-semibold">{{ c(o.monto) }}</td>
+      <td class="text-end">{{ "{:,}".format(o.km) if o.km is not none else ('sin odómetro' if o.veh and not o.veh.odometro_funciona else '—') }}</td>
+      <td class="text-end">{{ "{:,}".format(o.tramo_km) if o.tramo_km else '' }}</td>
+      <td class="text-nowrap text-end">
+        {% if not o.anulado %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('logistica_comb.ordenes', editar=o.id, desde=desde, hasta=hasta) }}" title="Editar"><i class="bi bi-pencil" aria-hidden="true"></i><span class="visually-hidden">Editar</span></a>{% endif %}
+        <form method="post" action="{{ url_for('logistica_comb.orden_anular', id_=o.id) }}" class="d-inline" onsubmit="return confirm('{{ 'Restaurar' if o.anulado else 'Anular' }} la orden {{ o.numero_orden }}?')">
+          <button class="btn btn-sm btn-outline-{{ 'success' if o.anulado else 'danger' }} py-0">{{ 'Restaurar' if o.anulado else 'Anular' }}</button></form>
+      </td>
+    </tr>
+    {% if o.aviso and not o.anulado %}<tr><td></td><td colspan="10" class="small aviso pt-0 border-top-0"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ o.aviso }}</td></tr>{% endif %}
+    {% else %}<tr><td colspan="11" class="text-muted small">No hay órdenes en este período.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="small text-muted">Km recorridos: del km de la orden anterior del mismo vehículo al de esta. El km por litro se ve en el Informe por período (una sola orden varía mucho según cuánto quedaba en el tanque).</p>
+</div>
+
+<script>
+(function () {
+  const datos = {{ datos_js|tojson }};
+  const precios = {{ precios|tojson }};
+  const editando = {{ 'true' if editar else 'false' }};
+  const veh = document.getElementById('vehiculo_id');
+  if (!veh) return;
+  const men = document.getElementById('mensajero'), prod = document.getElementById('producto');
+  const km = document.getElementById('km'), ayuda = document.getElementById('km-ayuda');
+  const litros = document.getElementById('litros'), precio = document.getElementById('precio_litro'), monto = document.getElementById('monto');
+  let anterior = '', montoManual = editando;
+
+  function alCambiarVehiculo(inicial) {
+    const d = datos[veh.value];
+    if (!d) { ayuda.textContent = ''; return; }
+    if (!inicial) {
+      if (!men.value || men.value === anterior) men.value = d.mensajero;
+      prod.value = d.producto;
+      if (!precio.value && precios[d.producto]) precio.value = precios[d.producto];
+    }
+    anterior = d.mensajero;
+    km.disabled = !d.odometro;
+    if (!d.odometro) { km.value = ''; ayuda.textContent = 'Odómetro dañado: no se pide'; }
+    else ayuda.textContent = d.ultimo_km ? 'Último: ' + d.ultimo_km.toLocaleString('es-NI') : 'Primera orden de este vehículo';
+    calcular();
+  }
+  function calcular() {
+    const l = parseFloat(litros.value), p = parseFloat(precio.value);
+    if (!montoManual && l > 0 && p > 0) monto.value = (l * p).toFixed(2);
+  }
+  veh.addEventListener('change', () => alCambiarVehiculo(false));
+  prod.addEventListener('change', () => { if (precios[prod.value]) { precio.value = precios[prod.value]; calcular(); } });
+  litros.addEventListener('input', calcular);
+  precio.addEventListener('input', calcular);
+  monto.addEventListener('input', () => { montoManual = monto.value !== ''; });
+  alCambiarVehiculo(true);
+})();
+</script>
+{% endblock %}

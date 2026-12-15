@@ -1,0 +1,21 @@
+{# Pestañas de Combustible (Logística). Variable: activo #}
+<style>
+  .comb-nav .nav-link { color: #027266; white-space: nowrap; }
+  .comb-nav .nav-link.active { background: #027266; color: #fff; }
+  .table td, .table th { white-space: normal; text-align: left; } .table .text-end { text-align: right; } .table .text-nowrap { white-space: nowrap; }
+  .tabla-c { width: 100%; margin: 0 0 1rem; }
+  .tabla-c td, .tabla-c th { font-size: .84rem; vertical-align: middle; }
+  .kpi-s { background: #f6f5f1; border-radius: 10px; padding: 8px 14px; }
+  .kpi-s .v { font-size: 1.35rem; font-weight: 800; color: #027266; } .kpi-s .e { font-size: .72rem; font-weight: 700; text-transform: uppercase; color: #52514e; }
+  .aviso { color: #b42318; font-weight: 600; }
+  .chip { font-size: .72rem; font-weight: 700; border-radius: 10px; padding: 1px 8px; background: #fff1e8; color: #9a3412; white-space: nowrap; }
+</style>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h5 class="mb-0"><i class="bi bi-fuel-pump" aria-hidden="true"></i> Logística · Combustible</h5>
+  <ul class="nav nav-pills comb-nav small gap-1">
+    <li class="nav-item"><a class="nav-link {{ 'active' if activo == 'ordenes' }}" href="{{ url_for('logistica_comb.ordenes') }}"><i class="bi bi-receipt" aria-hidden="true"></i> Órdenes de combustible</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if activo == 'recorridos' }}" href="{{ url_for('logistica_comb.recorridos') }}"><i class="bi bi-signpost-split" aria-hidden="true"></i> Gestiones del día</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if activo == 'vehiculos' }}" href="{{ url_for('logistica_comb.vehiculos') }}"><i class="bi bi-truck" aria-hidden="true"></i> Vehículos</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if activo == 'reporte' }}" href="{{ url_for('logistica_comb.reporte') }}"><i class="bi bi-bar-chart-line" aria-hidden="true"></i> Informe</a></li>
+  </ul>
+</div>

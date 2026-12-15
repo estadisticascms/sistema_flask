@@ -1,0 +1,72 @@
+{% extends "layout.html" %}
+{% block title %}Gestiones del día · Logística{% endblock %}
+{% block content %}
+<div class="container-fluid mt-3 mb-4" style="max-width: 1100px">
+  {% include "_logistica_comb_nav.html" %}
+
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.recorridos', fecha=anterior.isoformat()) }}" title="Día anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i><span class="visually-hidden">Día anterior</span></a>
+    <form method="get" class="d-flex gap-2"><input type="date" name="fecha" value="{{ fecha.isoformat() }}" max="{{ hoy.isoformat() }}" class="form-control form-control-sm" aria-label="Fecha" onchange="this.form.submit()"></form>
+    {% if siguiente <= hoy %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.recorridos', fecha=siguiente.isoformat()) }}" title="Día siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden">Día siguiente</span></a>{% endif %}
+    <strong class="ms-1">{{ fecha.strftime('%d/%m/%Y') }}</strong>
+    {% if ser.n %}<span class="chip">Este día hay {{ ser.n }} envío(s) SER registrados · {{ ser.b }} bultos</span>{% endif %}
+  </div>
+
+  {% if not vehiculos %}
+  <div class="alert alert-warning small">Primero agregue los vehículos en la pestaña <a href="{{ url_for('logistica_comb.vehiculos') }}">Vehículos</a>.</div>
+  {% else %}
+  <div class="card mb-3" style="border-color: #027266"><div class="card-body py-2">
+    <form method="post" action="{{ url_for('logistica_comb.recorrido_guardar') }}" class="row g-2 align-items-end">
+      <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
+      <div class="col-12 col-md-3"><label class="form-label small mb-0" for="vehiculo_id">Vehículo *</label>
+        <select id="vehiculo_id" name="vehiculo_id" class="form-select form-select-sm" required><option value="">— Escoja —</option>
+          {% for v in vehiculos %}<option value="{{ v.id }}" {{ 'selected' if v.id == ultimo.vehiculo_id }}>{{ v.nombre }} · {{ v.placa }}</option>{% endfor %}</select></div>
+      <div class="col-12 col-md-3"><label class="form-label small mb-0" for="mensajero">Mensajero *</label>
+        <input id="mensajero" name="mensajero" class="form-control form-control-sm" required maxlength="80" list="lista-mensajeros" value="{{ ultimo.mensajero }}"></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-0" for="tipo">Gestión *</label>
+        <select id="tipo" name="tipo" class="form-select form-select-sm" required><option value="">— Escoja —</option>{% for k, n in tipos.items() %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small mb-0" for="area">Para el área *</label>
+        <select id="area" name="area" class="form-select form-select-sm" required><option value="">— Escoja —</option>{% for k, n in areas.items() %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select></div>
+      <div class="col-12 col-md-4"><label class="form-label small mb-0" for="lugar">Lugar / cliente</label>
+        <input id="lugar" name="lugar" class="form-control form-control-sm" maxlength="120" placeholder="p. ej. BANPRO Altamira, Ferretería López"></div>
+      <div class="col-12 col-md-5"><label class="form-label small mb-0" for="nota">Nota</label>
+        <input id="nota" name="nota" class="form-control form-control-sm" maxlength="200"></div>
+      <div class="col-12 col-md-3 text-end"><button class="btn btn-sm text-white" style="background: #027266"><i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar gestión</button></div>
+    </form>
+  </div></div>
+  {% endif %}
+  <datalist id="lista-mensajeros">{% for m in mensajeros %}<option value="{{ m }}">{% endfor %}</datalist>
+
+  <h6>Gestiones del {{ fecha.strftime('%d/%m/%Y') }} · {{ total }}</h6>
+  {% for v, lista in grupos %}
+  <div class="mb-3">
+    <div class="fw-semibold" style="color: #027266"><i class="bi bi-truck" aria-hidden="true"></i> {{ v.nombre if v }} <span class="text-muted small">{{ v.placa if v }}</span> · {{ lista|length }} gestión(es)</div>
+    <table class="table table-sm tabla-c mb-0">
+      <thead class="table-light"><tr><th>Mensajero</th><th>Gestión</th><th>Área</th><th>Lugar / cliente</th><th>Nota</th><th></th></tr></thead>
+      <tbody>{% for r in lista %}<tr><td>{{ r.mensajero }}</td><td>{{ tipos[r.tipo] }}</td><td>{{ areas[r.area] }}</td><td>{{ r.lugar or '' }}</td><td class="small">{{ r.nota or '' }}</td>
+        <td class="text-end"><form method="post" action="{{ url_for('logistica_comb.recorrido_borrar', id_=r.id) }}" onsubmit="return confirm('¿Borrar esta gestión?')">
+          <button class="btn btn-sm btn-outline-danger py-0" title="Borrar"><i class="bi bi-trash" aria-hidden="true"></i><span class="visually-hidden">Borrar</span></button></form></td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="text-muted small">Todavía no hay gestiones anotadas este día.</p>{% endfor %}
+
+  {% if recientes %}<p class="small text-muted mt-3 mb-1">Días recientes con gestiones:</p>
+  <div class="d-flex flex-wrap gap-1">{% for r in recientes %}<a class="btn btn-sm {{ 'text-white' if r.fecha == fecha else 'btn-outline-secondary' }}" {% if r.fecha == fecha %}style="background: #027266"{% endif %} href="{{ url_for('logistica_comb.recorridos', fecha=r.fecha.isoformat()) }}">{{ r.fecha.strftime('%d/%m') }} · {{ r.n }}</a>{% endfor %}</div>{% endif %}
+</div>
+<script>
+(function () {
+  const asignado = {{ datos_js|tojson }};
+  const veh = document.getElementById('vehiculo_id'), men = document.getElementById('mensajero');
+  const tipo = document.getElementById('tipo'), area = document.getElementById('area');
+  if (!veh) return;
+  let anterior = asignado[veh.value] || '';
+  veh.addEventListener('change', () => {
+    if (!men.value || men.value === anterior) men.value = asignado[veh.value] || '';
+    anterior = asignado[veh.value] || '';
+  });
+  // Entregas a clientes y envíos a SER son de Ventas; el resto se escoge
+  tipo.addEventListener('change', () => { if (['ENTREGA_CLIENTE', 'SER'].includes(tipo.value)) area.value = 'VENTAS'; });
+  if (veh.value) document.getElementById('tipo').focus();
+})();
+</script>
+{% endblock %}

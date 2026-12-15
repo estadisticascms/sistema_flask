@@ -180,6 +180,12 @@ SECCIONES = [
                 ("Tarifas SER", "/logistica/ser/tarifas", "bi-cash-coin", "C$ por bulto según destino y tipo de paquete", "ser tarifas precio envio destino"),
                 ("Costo SER por vendedor", "/logistica/ser/reporte", "bi-graph-up-arrow", "Lo facturado contra lo que costó enviarlo por SER, por vendedor", "ser costo envio vendedor facturado flete"),
             ]},
+            {"titulo": "Combustible", "items": [
+                ("Órdenes de combustible", "/logistica/combustible", "bi-fuel-pump", "Cada orden del talonario de la gasolinera con el vehículo, el mensajero y el km", "combustible gasolina orden talonario vehiculo km"),
+                ("Gestiones del día", "/logistica/combustible/recorridos", "bi-signpost-split", "A dónde anduvo cada mensajero: clientes, SER, banco, aduana, compras", "mensajero gestiones banco aduana cheques compras recorrido"),
+                ("Vehículos", "/logistica/combustible/vehiculos", "bi-truck", "Motos y vehículos con su mensajero asignado y si funciona el odómetro", "vehiculos moto placa odometro mensajero"),
+                ("Informe de combustible", "/logistica/combustible/reporte", "bi-bar-chart-line", "Gasto, km por litro y costo por km de cada vehículo; costo por área y por gestión", "combustible informe rendimiento costo km area"),
+            ]},
             {"titulo": "Administración del módulo", "items": [
                 ("Catálogos y configuración", "/entregas/catalogos", "bi-sliders", "Bodegas, transportistas, horarios y tiempos de la alerta", "entregas transportistas horarios configuracion"),
                 ("Usuarios y roles", "/entregas/usuarios", "bi-people", "Roles de cada usuario en Entregas y la bodega del bodeguero", "entregas roles permisos bodeguero"),

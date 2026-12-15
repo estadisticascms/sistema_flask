@@ -1,0 +1,75 @@
+{% extends "layout.html" %}
+{% block title %}Informe de combustible · Logística{% endblock %}
+{% macro c(v) %}{{ "{:,.2f}".format(v) if v is not none else '—' }}{% endmacro %}
+{% macro p(v) %}{{ "%.1f"|format(v * 100) ~ '%' if v is not none else '—' }}{% endmacro %}
+{% block content %}
+<style>.barra { height: 8px; background: #eceae4; border-radius: 4px; overflow: hidden; min-width: 90px; } .barra span { display: block; height: 100%; background: #FE6412; }</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 1300px">
+  {% include "_logistica_comb_nav.html" %}
+  <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2">
+    <div><label class="form-label small mb-0" for="desde">Desde</label><input type="date" id="desde" name="desde" value="{{ desde.isoformat() }}" class="form-control form-control-sm"></div>
+    <div><label class="form-label small mb-0" for="hasta">Hasta</label><input type="date" id="hasta" name="hasta" value="{{ hasta.isoformat() }}" class="form-control form-control-sm"></div>
+    <button class="btn btn-sm text-white" style="background: #027266">Ver</button>
+    {% for n, a, b in rangos %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.reporte', desde=a, hasta=b) }}">{{ n }}</a>{% endfor %}
+    <a class="btn btn-sm btn-outline-success ms-auto" href="{{ url_for('logistica_comb.reporte_excel', desde=desde.isoformat(), hasta=hasta.isoformat()) }}"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Excel</a>
+  </form>
+
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <div class="kpi-s"><div class="e">Gasto en combustible</div><div class="v">C$ {{ c(tot.gasto) }}</div></div>
+    <div class="kpi-s"><div class="e">Órdenes · litros</div><div class="v">{{ tot.ordenes }} · {{ "{:,.1f}".format(tot.litros) }}</div></div>
+    <div class="kpi-s"><div class="e">Km recorridos</div><div class="v">{{ "{:,}".format(tot.km) }}</div></div>
+    <div class="kpi-s"><div class="e">Gestiones</div><div class="v">{{ tot.gestiones }}</div></div>
+    {% if avisos %}<div class="kpi-s" style="background: #fff1e8"><div class="e">Km por revisar</div><div class="v" style="color: #b42318">{{ avisos|length }}</div></div>{% endif %}
+  </div>
+
+  <h6>Por vehículo</h6>
+  {% set maxg = (filas|map(attribute='gasto')|max) if filas else 1 %}
+  <div class="table-responsive"><table class="table table-sm table-hover tabla-c">
+    <thead class="table-light"><tr><th>Vehículo</th><th>Mensajero(s)</th><th class="text-end">Órdenes</th><th class="text-end">Litros</th><th class="text-end">Gasto C$</th><th></th>
+      <th class="text-end">Km recorridos</th><th class="text-end">Km por litro</th><th class="text-end" title="Km por litro de los 90 días antes del período">Antes</th><th class="text-end">Costo por km C$</th><th class="text-end">Gestiones</th><th class="text-end">Costo por gestión C$</th></tr></thead>
+    <tbody>{% for f in filas %}<tr>
+      <td class="fw-semibold">{{ f.vehiculo.nombre }} <span class="text-muted small fw-normal">{{ f.vehiculo.placa }}</span></td>
+      <td class="small">{{ f.mensajeros|join(', ') }}</td>
+      <td class="text-end">{{ f.ordenes }}</td><td class="text-end">{{ "{:,.1f}".format(f.litros) }}</td><td class="text-end fw-semibold">{{ c(f.gasto) }}</td>
+      <td><div class="barra" role="img" aria-label="C$ {{ c(f.gasto) }}"><span style="width: {{ (f.gasto / maxg * 100) if maxg else 0 }}%"></span></div></td>
+      <td class="text-end">{% if not f.vehiculo.odometro_funciona %}<span class="text-muted small">odómetro dañado</span>{% else %}{{ "{:,}".format(f.km) if f.km is not none else '—' }}{% endif %}</td>
+      <td class="text-end {{ 'aviso' if f.rinde_menos }}">{% if f.rinde_menos %}<i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {% endif %}{{ "%.1f"|format(f.km_litro) if f.km_litro else '—' }}</td>
+      <td class="text-end text-muted">{{ "%.1f"|format(f.normal) if f.normal else '—' }}</td><td class="text-end">{{ c(f.costo_km) }}</td>
+      <td class="text-end">{{ f.gestiones }}</td><td class="text-end">{{ c(f.costo_gestion) }}</td></tr>
+    {% else %}<tr><td colspan="12" class="text-muted small">No hay órdenes ni gestiones en este período.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="small text-muted">Km recorridos: del km de una orden al de la siguiente del mismo vehículo; el primer tramo cuenta desde la última orden antes del período. Km por litro: todos los km del período entre los litros con que se anduvieron;
+    en rojo si es menos del 80 % de lo que rindió el mismo vehículo los 90 días antes. Costo por gestión: el gasto del vehículo entre sus gestiones anotadas.</p>
+
+  <div class="row g-3">
+    {% for titulo, lista in (('Costo por área', area), ('Costo por tipo de gestión', tipo)) %}
+    <div class="col-12 col-lg-6">
+      <h6>{{ titulo }}</h6>
+      <table class="table table-sm tabla-c">
+        <thead class="table-light"><tr><th></th><th class="text-end">Gestiones</th><th class="text-end">Costo C$</th><th></th><th class="text-end">% del gasto</th></tr></thead>
+        <tbody>{% for x in lista %}<tr><td class="fw-semibold">{{ x.nombre }}</td><td class="text-end">{{ x.gestiones }}</td><td class="text-end">{{ c(x.costo) }}</td>
+          <td><div class="barra" role="img" aria-label="{{ p(x.pct) }}"><span style="width: {{ (x.pct or 0) * 100 }}%"></span></div></td><td class="text-end">{{ p(x.pct) }}</td></tr>{% endfor %}
+          {% if tot.sin_gestiones %}<tr class="text-muted"><td>Sin gestiones anotadas</td><td></td><td class="text-end">{{ c(tot.sin_gestiones) }}</td><td></td><td class="text-end">{{ p(tot.sin_gestiones / tot.gasto if tot.gasto else none) }}</td></tr>{% endif %}
+          {% if not lista and not tot.sin_gestiones %}<tr><td colspan="5" class="text-muted small">Sin datos.</td></tr>{% endif %}</tbody>
+      </table>
+    </div>{% endfor %}
+  </div>
+  {% if tot.sin_gestiones %}<p class="small text-muted">«Sin gestiones anotadas»: gasto de vehículos que no tienen gestiones en el período, no se puede repartir por área.</p>{% endif %}
+
+  <h6 class="mt-2">Por mensajero</h6>
+  <table class="table table-sm tabla-c" style="max-width: 700px">
+    <thead class="table-light"><tr><th>Mensajero</th><th class="text-end">Órdenes</th><th class="text-end">Litros</th><th class="text-end">Gasto C$</th><th class="text-end">Gestiones</th></tr></thead>
+    <tbody>{% for m in mensajeros %}<tr><td class="fw-semibold">{{ m.nombre }}</td><td class="text-end">{{ m.ordenes }}</td><td class="text-end">{{ "{:,.1f}".format(m.litros) }}</td>
+      <td class="text-end">{{ c(m.gasto) }}</td><td class="text-end">{{ m.gestiones }}</td></tr>
+    {% else %}<tr><td colspan="5" class="text-muted small">Sin datos.</td></tr>{% endfor %}</tbody>
+  </table>
+
+  {% if avisos %}
+  <h6 class="mt-2 aviso"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Para revisar</h6>
+  <table class="table table-sm tabla-c">
+    <thead class="table-light"><tr><th>Fecha</th><th>Nº orden</th><th>Vehículo</th><th>Mensajero</th><th>Aviso</th></tr></thead>
+    <tbody>{% for o in avisos %}<tr><td class="text-nowrap">{{ o.fecha.strftime('%d/%m/%Y') }}</td><td><a href="{{ url_for('logistica_comb.ordenes', editar=o.id, desde=o.fecha, hasta=o.fecha) }}">{{ o.numero_orden }}</a></td>
+      <td>{{ o.veh.nombre }}</td><td>{{ o.mensajero }}</td><td class="aviso">{{ o.aviso }}</td></tr>{% endfor %}</tbody>
+  </table>{% endif %}
+</div>
+{% endblock %}
