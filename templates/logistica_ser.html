@@ -1,0 +1,193 @@
+{% extends "layout.html" %}
+{% block title %}Envíos SER · Logística{% endblock %}
+{% macro c(v) %}{{ "{:,.2f}".format(v) if v is not none else '—' }}{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='reportes.css') }}">
+<style>
+  .sugerencias { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; max-height: 320px; overflow-y: auto; background: #fff;
+                 border: 1px solid #d6d3cc; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .sugerencias button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-bottom: 1px solid #f0eee9; font-size: .85rem; }
+  .sugerencias button:hover, .sugerencias button:focus { background: #e9f4f2; outline: none; }
+  .sugerencias .d { font-size: .75rem; color: #52514e; }
+  .sugerencias .dest { font-weight: 700; color: #027266; }
+  .tarifa-box { background: #f6f5f1; border-radius: 8px; padding: 6px 10px; font-size: .85rem; }
+  tr.anulado td { text-decoration: line-through; color: #a3a19a; }
+  .tabla-ser td, .tabla-ser th { vertical-align: middle; font-size: .85rem; white-space: normal; text-align: left; }
+  .tabla-ser .text-end { text-align: right; } .tabla-ser .text-nowrap { white-space: nowrap; }
+  .tabla-ser .dir { min-width: 240px; max-width: 360px; font-size: .78rem; }
+</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 1300px">
+  {% set activo = 'registro' %}{% include "_logistica_ser_nav.html" %}
+
+  <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+    <form method="get" class="d-flex align-items-end gap-1">
+      <div><label class="form-label small mb-0" for="fecha">Fecha del formato</label>
+        <div class="input-group input-group-sm">
+          <a class="btn btn-outline-secondary" href="{{ url_for('logistica_ser.registro', fecha=anterior) }}" aria-label="Día anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+          <input type="date" id="fecha" name="fecha" value="{{ fecha.isoformat() }}" class="form-control" onchange="this.form.submit()">
+          <a class="btn btn-outline-secondary" href="{{ url_for('logistica_ser.registro', fecha=siguiente) }}" aria-label="Día siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+        </div></div>
+    </form>
+    <a class="btn btn-sm text-white ms-auto" style="background: #FE6412" href="{{ url_for('logistica_ser.formato', fecha=fecha.isoformat()) }}" target="_blank" rel="noopener">
+      <i class="bi bi-printer" aria-hidden="true"></i> Imprimir formato SER ({{ total.bultos }} bultos)</a>
+  </div>
+
+  {# ---------- Formulario ---------- #}
+  {% set e = editar or {} %}
+  <form method="post" action="{{ url_for('logistica_ser.guardar') }}" class="card card-body shadow-sm mb-3" id="formEnvio" autocomplete="off">
+    <h6 class="mb-2">{{ 'Editar envío' if editar else 'Nuevo envío' }} <span class="text-muted small fw-normal">· {{ fecha.strftime('%d/%m/%Y') }}</span></h6>
+    <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}">
+    <input type="hidden" name="id" value="{{ e.id or '' }}">
+    <input type="hidden" name="cliente_id" id="cliente_id" value="{{ e.cliente_id or '' }}">
+    <div class="row g-2">
+      <div class="col-lg-4 position-relative"><label class="form-label small mb-0" for="nombre">Cliente *</label>
+        <input id="nombre" name="nombre" class="form-control form-control-sm" required maxlength="150" value="{{ e.nombre or '' }}" placeholder="Escriba parte del nombre…" aria-autocomplete="list" aria-controls="sugerencias">
+        <div id="sugerencias" class="sugerencias d-none" role="listbox"></div>
+        <div class="small text-muted mt-1" id="infoCliente">{% if e.cliente_id %}Dirección del directorio{% else %}Escoja una dirección del directorio o escriba un cliente nuevo{% endif %}</div></div>
+      <div class="col-lg-5"><label class="form-label small mb-0" for="direccion">Dirección</label>
+        <textarea id="direccion" name="direccion" class="form-control form-control-sm" rows="2" maxlength="400">{{ e.direccion or '' }}</textarea></div>
+      <div class="col-lg-3"><label class="form-label small mb-0" for="telefono">Teléfono</label>
+        <input id="telefono" name="telefono" class="form-control form-control-sm" maxlength="60" value="{{ e.telefono or '' }}"></div>
+      <div class="col-lg-3"><label class="form-label small mb-0" for="facturas">Factura(s)</label>
+        <input id="facturas" name="facturas" class="form-control form-control-sm" maxlength="150" value="{{ e.facturas or '' }}" placeholder="240534/240535"></div>
+      <div class="col-lg-3"><label class="form-label small mb-0" for="destino">Destino *</label>
+        <input id="destino" name="destino" class="form-control form-control-sm text-uppercase" list="listaDestinos" required maxlength="80" value="{{ e.destino or '' }}">
+        <datalist id="listaDestinos">{% for d in destinos %}<option value="{{ d }}">{% endfor %}</datalist></div>
+      <div class="col-lg-2"><label class="form-label small mb-0" for="tamano">Tipo de paquete *</label>
+        <select id="tamano" name="tamano" class="form-select form-select-sm" required>
+          {% for k, v in tamanos.items() %}<option value="{{ k }}" {{ 'selected' if (e.tamano or 'PEQUENO') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="col-lg-1"><label class="form-label small mb-0" for="bultos">Cantidad *</label>
+        <input id="bultos" name="bultos" type="number" min="1" step="1" class="form-control form-control-sm" required value="{{ e.bultos or 1 }}"></div>
+      <div class="col-lg-3"><span class="form-label small mb-0 d-block">Costo (paga la empresa)</span>
+        <div class="tarifa-box" id="tarifaBox" aria-live="polite">—</div>
+        <input type="number" step="0.01" min="0" name="tarifa" id="tarifa" class="form-control form-control-sm mt-1 d-none" placeholder="Tarifa C$ por bulto, sin IVA" aria-label="Tarifa por bulto sin IVA"></div>
+    </div>
+    <div id="cambios" class="alert alert-warning py-2 px-3 mt-2 mb-0 small d-none">
+      <span class="bandera">🚩 <span id="queCambio"></span></span> distinto al directorio <span class="text-muted">(antes: <span id="antes"></span>)</span>. Queda así en este envío.
+      <div class="mt-1 d-flex flex-wrap gap-3">
+        <label><input type="radio" name="directorio" value="" checked> Solo en este envío</label>
+        <label><input type="radio" name="directorio" value="corregir"> Corregir esa dirección en el directorio</label>
+        <label><input type="radio" name="directorio" value="agregar"> Agregarla como otra dirección (otra tienda)</label>
+      </div>
+    </div>
+    <div id="nuevoCliente" class="small mt-2 d-none"><label><input type="checkbox" name="directorio" value="nuevo" checked> Cliente nuevo: agregarlo al directorio</label></div>
+    <div class="mt-2 d-flex gap-2">
+      <button class="btn btn-sm text-white" style="background: #027266"><i class="bi bi-check2" aria-hidden="true"></i> {{ 'Guardar cambios' if editar else 'Agregar al formato' }}</button>
+      {% if editar %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_ser.registro', fecha=fecha.isoformat()) }}">Cancelar</a>{% endif %}
+    </div>
+  </form>
+
+  {# ---------- Envíos del día ---------- #}
+  <div class="d-flex flex-wrap gap-3 small mb-2">
+    <span><strong>{{ total.envios }}</strong> envíos</span><span><strong>{{ total.bultos }}</strong> bultos</span>
+    <span>Costo: <strong>C$ {{ c(total.con_iva) }}</strong> con IVA (C$ {{ c(total.sin_iva) }} sin IVA)</span>
+    {% if total.sin_tarifa %}<span class="pend">{{ total.sin_tarifa }} sin tarifa: costo pendiente</span>{% endif %}
+  </div>
+  <div class="table-responsive">
+  <table class="table table-sm table-hover tabla-ser">
+    <thead class="table-light"><tr><th>N°</th><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Factura</th><th>Destino</th><th>Tipo</th><th class="text-end">Cant.</th><th class="text-end">Costo C$ (IVA)</th><th></th></tr></thead>
+    <tbody>
+    {% set ns = namespace(n=0) %}
+    {% for x in envios %}{% if not x.anulado %}{% set ns.n = ns.n + 1 %}{% endif %}
+      <tr class="{{ 'anulado' if x.anulado }}">
+        <td>{{ ns.n if not x.anulado else '' }}</td>
+        <td class="fw-semibold">{{ x.nombre }}</td>
+        <td class="dir">{{ x.direccion or '' }}{% if x.direccion_cambiada %} <span class="bandera" title="Directorio: {{ x.dir_directorio or 'sin dirección' }}">🚩 cambió</span>{% endif %}</td>
+        <td class="text-nowrap">{{ x.telefono or '' }}{% if x.telefono_cambiado %} <span class="bandera" title="Directorio: {{ x.tel_directorio or 'sin teléfono' }}">🚩</span>{% endif %}</td>
+        <td>{{ x.facturas or '' }}</td><td>{{ x.destino }}</td><td>{{ tamanos[x.tamano] }}</td><td class="text-end">{{ x.bultos }}</td>
+        <td class="text-end">{% if x.costo_iva is not none %}{{ c(x.costo_iva) }}{% else %}<span class="pend">sin tarifa</span>{% endif %}</td>
+        <td class="text-nowrap text-end">
+          {% if not x.anulado %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('logistica_ser.registro', fecha=fecha.isoformat(), editar=x.id) }}" aria-label="Editar envío de {{ x.nombre }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>{% endif %}
+          <form method="post" action="{{ url_for('logistica_ser.anular', id_=x.id) }}" class="d-inline" onsubmit="return confirm('{{ '¿Restaurar' if x.anulado else '¿Anular' }} este envío?')">
+            <button class="btn btn-sm btn-outline-{{ 'success' if x.anulado else 'danger' }} py-0" aria-label="{{ 'Restaurar' if x.anulado else 'Anular' }} envío de {{ x.nombre }}"><i class="bi bi-{{ 'arrow-counterclockwise' if x.anulado else 'x-lg' }}" aria-hidden="true"></i></button></form></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="10" class="text-muted text-center py-3">No hay envíos registrados para este día.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+
+  {% if recientes %}
+  <div class="small text-muted mt-2">Días recientes con envíos:
+    {% for r in recientes[:12] %}<a class="me-2" href="{{ url_for('logistica_ser.registro', fecha=r.fecha.isoformat()) }}">{{ r.fecha.strftime('%d/%m') }} ({{ r.b|int }} bultos)</a>{% endfor %}</div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const TARIFAS = {{ tarifas_js|tojson }}, IVA = {{ iva }};
+  const $ = (id) => document.getElementById(id);
+  const nombre = $('nombre'), lista = $('sugerencias'), cid = $('cliente_id');
+  let elegido = null, temporizador = null;
+  const comparable = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function costo() {
+    const d = $('destino').value.trim().toUpperCase(), t = $('tamano').value, b = parseInt($('bultos').value) || 0;
+    const p = TARIFAS[d + '|' + t];
+    const caja = $('tarifaBox'), manual = $('tarifa');
+    if (!d) { caja.textContent = '—'; manual.classList.add('d-none'); return; }
+    if (p !== undefined) {
+      manual.classList.add('d-none'); manual.value = '';
+      caja.innerHTML = `C$ ${fmt(p)} × ${b} = <strong>C$ ${fmt(p * b * (1 + IVA / 100))}</strong> con IVA`;
+    } else {
+      manual.classList.remove('d-none');
+      const m = parseFloat(manual.value);
+      caja.innerHTML = m > 0 ? `C$ ${fmt(m)} × ${b} = <strong>C$ ${fmt(m * b * (1 + IVA / 100))}</strong> con IVA · se guarda en la tabla`
+                             : '<span class="pend">Tarifa no conocida</span> escríbala si la sabe (se guarda para los siguientes)';
+    }
+  }
+  function revisar() {
+    const hay = !!elegido;
+    $('nuevoCliente').classList.toggle('d-none', hay || !nombre.value.trim());
+    if (!hay) { $('cambios').classList.add('d-none'); return; }
+    const cd = comparable($('direccion').value) !== comparable(elegido.direccion);
+    const ct = comparable($('telefono').value) !== comparable(elegido.telefono);
+    $('cambios').classList.toggle('d-none', !(cd || ct));
+    $('queCambio').textContent = [cd && 'Dirección', ct && 'Teléfono'].filter(Boolean).join(' y ');
+    $('antes').textContent = [cd && (elegido.direccion || 'sin dirección'), ct && (elegido.telefono || 'sin teléfono')].filter(Boolean).join(' · ');
+  }
+  function escoger(c) {
+    elegido = c; cid.value = c.id; nombre.value = c.nombre;
+    $('direccion').value = c.direccion || ''; $('telefono').value = c.telefono || '';
+    if (c.destino) $('destino').value = c.destino;
+    $('infoCliente').textContent = 'Dirección del directorio' + (c.destino ? ' · ' + c.destino : '');
+    lista.classList.add('d-none'); costo(); revisar(); $('facturas').focus();
+  }
+  nombre.addEventListener('input', () => {
+    elegido = null; cid.value = ''; $('infoCliente').textContent = 'Cliente nuevo (no está en el directorio)'; revisar();
+    clearTimeout(temporizador);
+    const q = nombre.value.trim();
+    if (q.length < 2) { lista.classList.add('d-none'); return; }
+    temporizador = setTimeout(async () => {
+      const r = await (await fetch("{{ url_for('logistica_ser.clientes_buscar') }}?q=" + encodeURIComponent(q))).json();
+      lista.innerHTML = '';
+      r.forEach(c => {
+        const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'option');
+        b.innerHTML = `<div><strong></strong> <span class="dest"></span></div><div class="d"></div>`;
+        b.querySelector('strong').textContent = c.nombre; b.querySelector('.dest').textContent = c.destino || '';
+        b.querySelector('.d').textContent = [c.direccion, c.telefono].filter(Boolean).join(' · ');
+        b.addEventListener('click', () => escoger(c)); lista.appendChild(b);
+      });
+      lista.classList.toggle('d-none', !r.length);
+    }, 200);
+  });
+  nombre.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowDown' && !lista.classList.contains('d-none')) { ev.preventDefault(); lista.querySelector('button')?.focus(); } });
+  lista.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); document.activeElement.nextElementSibling?.focus(); }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); (document.activeElement.previousElementSibling || nombre).focus(); }
+    if (ev.key === 'Escape') { lista.classList.add('d-none'); nombre.focus(); }
+  });
+  document.addEventListener('click', (ev) => { if (!lista.contains(ev.target) && ev.target !== nombre) lista.classList.add('d-none'); });
+  ['destino', 'tamano', 'bultos', 'tarifa'].forEach(id => $(id).addEventListener('input', costo));
+  ['direccion', 'telefono'].forEach(id => $(id).addEventListener('input', revisar));
+  {% if editar and editar.cliente_id %}
+  elegido = { id: {{ editar.cliente_id }}, nombre: {{ editar.nombre|tojson }}, direccion: {{ (editar.dir_directorio or '')|tojson }}, telefono: {{ (editar.tel_directorio or '')|tojson }} };
+  {% endif %}
+  costo(); revisar();
+  {% if not editar %}nombre.focus();{% endif %}
+})();
+</script>
+{% endblock %}

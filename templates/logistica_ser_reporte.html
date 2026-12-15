@@ -1,0 +1,64 @@
+{% extends "layout.html" %}
+{% block title %}Costo SER por vendedor · Logística{% endblock %}
+{% macro c(v) %}{{ "{:,.2f}".format(v) if v is not none else '—' }}{% endmacro %}
+{% macro p(v, d=1) %}{{ ("%." ~ d ~ "f")|format(v * 100) ~ '%' if v is not none else '—' }}{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='reportes.css') }}">
+<style>.table td, .table th { white-space: normal; text-align: left; } .table .text-end { text-align: right; } .table .text-nowrap { white-space: nowrap; }
+  .tabla-rep td, .tabla-rep th { font-size: .84rem; vertical-align: middle; } .kpi-s { background: #f6f5f1; border-radius: 10px; padding: 8px 14px; }
+  .kpi-s .v { font-size: 1.35rem; font-weight: 800; color: #027266; } .kpi-s .e { font-size: .72rem; font-weight: 700; text-transform: uppercase; color: #52514e; }
+  .barra { height: 8px; background: #eceae4; border-radius: 4px; overflow: hidden; min-width: 90px; } .barra span { display: block; height: 100%; background: #FE6412; }</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 1300px">
+  {% set activo = 'reporte' %}{% include "_logistica_ser_nav.html" %}
+  <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-2">
+    <div><label class="form-label small mb-0" for="desde">Desde</label><input type="date" id="desde" name="desde" value="{{ desde.isoformat() }}" class="form-control form-control-sm"></div>
+    <div><label class="form-label small mb-0" for="hasta">Hasta</label><input type="date" id="hasta" name="hasta" value="{{ hasta.isoformat() }}" class="form-control form-control-sm"></div>
+    <button class="btn btn-sm text-white" style="background: #027266">Ver</button>
+    {% for n, a, b in rangos %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_ser.reporte', desde=a, hasta=b) }}">{{ n }}</a>{% endfor %}
+    <a class="btn btn-sm btn-outline-success ms-auto" href="{{ url_for('logistica_ser.reporte_excel', desde=desde.isoformat(), hasta=hasta.isoformat()) }}"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Excel</a>
+  </form>
+  <p class="small text-muted">Envíos SER (los paga la empresa, con IVA) contra lo facturado en esas facturas (sin IVA, con descuento). Si un envío lleva facturas de varios vendedores, el costo se reparte según el monto de cada factura.
+    Facturas cargadas hasta <strong>{{ ultima_carga.strftime('%d/%m/%Y') if ultima_carga else '—' }}</strong>: las que todavía no se cargan quedan aparte y se completan solas.</p>
+
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <div class="kpi-s"><div class="e">Envíos · bultos</div><div class="v">{{ tot.envios }} · {{ tot.bultos }}</div></div>
+    <div class="kpi-s"><div class="e">Costo SER</div><div class="v">C$ {{ c(tot.costo) }}</div></div>
+    <div class="kpi-s"><div class="e">Facturado enviado</div><div class="v">C$ {{ c(tot.facturado) }}</div></div>
+    <div class="kpi-s"><div class="e">Costo / facturado</div><div class="v">{{ p(tot.pct, 2) }}</div></div>
+    {% if pendientes %}<div class="kpi-s" style="background: #fff1e8"><div class="e">Sin factura cargada</div><div class="v" style="color: #9a3412">{{ pendientes|length }} · C$ {{ c(tot.costo_pendiente) }}</div></div>{% endif %}
+  </div>
+
+  <h6>Por vendedor</h6>
+  {% set maxc = (filas|map(attribute='costo')|max) if filas else 1 %}
+  <div class="table-responsive"><table class="table table-sm table-hover tabla-rep">
+    <thead class="table-light"><tr><th>Vendedor</th><th class="text-end">Envíos</th><th class="text-end">Bultos</th><th class="text-end">Facturas</th>
+      <th class="text-end">Facturado enviado C$</th><th class="text-end">Costo SER C$</th><th></th><th class="text-end">% costo / facturado</th>
+      <th class="text-end" title="Todo lo que vendió en el período">Venta total C$</th><th class="text-end">% costo / venta total</th></tr></thead>
+    <tbody>{% for x in filas %}<tr><td class="fw-semibold">{{ x.vendedor }}</td><td class="text-end">{{ x.envios }}</td><td class="text-end">{{ '%.1f'|format(x.bultos)|replace('.0', '') }}</td>
+      <td class="text-end">{{ x.facturas }}</td><td class="text-end">{{ c(x.facturado) }}</td><td class="text-end fw-semibold">{{ c(x.costo) }}</td>
+      <td><div class="barra" role="img" aria-label="{{ c(x.costo) }}"><span style="width: {{ (x.costo / maxc * 100) if maxc else 0 }}%"></span></div></td>
+      <td class="text-end">{{ p(x.pct, 2) }}</td><td class="text-end">{{ c(x.venta_total) }}</td><td class="text-end">{{ p(x.pct_total, 2) }}</td></tr>
+    {% else %}<tr><td colspan="10" class="text-center text-muted py-3">Sin envíos con facturas cargadas en el período.</td></tr>{% endfor %}</tbody>
+    {% if filas %}<tfoot><tr class="fw-bold"><td>Total</td><td></td><td></td><td></td><td class="text-end">{{ c(tot.facturado) }}</td><td class="text-end">{{ c(tot.costo_asignado) }}</td><td></td>
+      <td class="text-end">{{ p(tot.pct, 2) }}</td><td class="text-end">{{ c(tot.venta_total) }}</td><td class="text-end">{{ p(tot.pct_total, 2) }}</td></tr></tfoot>{% endif %}
+  </table></div>
+
+  {% if pendientes %}
+  <h6 class="mt-3">Envíos con facturas todavía no cargadas <span class="pend">{{ pendientes|length }}</span></h6>
+  <table class="table table-sm tabla-rep"><thead class="table-light"><tr><th>Fecha</th><th>Cliente</th><th>Destino</th><th>Facturas</th><th class="text-end">Costo C$</th></tr></thead>
+    <tbody>{% for e in pendientes %}<tr><td>{{ e.fecha.strftime('%d/%m/%Y') }}</td><td>{{ e.nombre }}</td><td>{{ e.destino }}</td>
+      <td>{{ e.facturas or 'sin número de factura' }}{% if e.anuladas %} <span class="pend">anulada: {{ e.anuladas|join(', ') }}</span>{% endif %}</td><td class="text-end">{{ c(e.costo_iva) }}</td></tr>{% endfor %}</tbody></table>
+  {% endif %}
+  {% if sin_tarifa %}<p class="small"><span class="pend">{{ sin_tarifa|length }} envío(s) sin tarifa</span> no suman costo: complete la tarifa en <a href="{{ url_for('logistica_ser.tarifas') }}">Tarifas</a>.</p>{% endif %}
+
+  <details class="mt-3"><summary class="fw-semibold">Detalle de envíos ({{ envios|length }})</summary>
+  <div class="table-responsive mt-2"><table class="table table-sm tabla-rep">
+    <thead class="table-light"><tr><th>Fecha</th><th>Cliente</th><th>Destino</th><th>Tipo</th><th class="text-end">Bultos</th><th class="text-end">Costo C$</th><th>Facturas</th><th>Vendedor(es)</th><th class="text-end">Facturado C$</th><th class="text-end">%</th></tr></thead>
+    <tbody>{% for e in envios %}<tr><td>{{ e.fecha.strftime('%d/%m') }}</td><td>{{ e.nombre }}{% if e.direccion_cambiada or e.telefono_cambiado %} <span class="bandera" title="Dirección o teléfono distinto al directorio">🚩</span>{% endif %}</td>
+      <td>{{ e.destino }}</td><td>{{ tamanos[e.tamano] }}</td><td class="text-end">{{ e.bultos }}</td><td class="text-end">{{ c(e.costo_iva) }}</td>
+      <td>{{ e.facturas or '' }}{% if e.faltan %} <span class="pend" title="Todavía no cargadas">{{ e.faltan|length }} sin cargar</span>{% endif %}</td>
+      <td>{{ (e.vendedores or [])|join(', ') }}</td><td class="text-end">{{ c(e.facturado) if e.facturado else '—' }}</td>
+      <td class="text-end">{{ p(e.costo_iva / e.facturado) if e.costo_iva and e.facturado else '—' }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+</div>
+{% endblock %}

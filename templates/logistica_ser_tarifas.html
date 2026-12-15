@@ -1,0 +1,32 @@
+{% extends "layout.html" %}
+{% block title %}Tarifas SER · Logística{% endblock %}
+{% block content %}
+<style>.table td, .table th { white-space: normal; text-align: left; } .table .text-end { text-align: right; } .table .text-nowrap { white-space: nowrap; }
+  .tabla-tar input { max-width: 120px; margin-left: auto; text-align: right; } .tabla-tar input.vacia { background: #fff4d6; }
+  .tabla-tar td { vertical-align: middle; font-size: .85rem; }</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 900px">
+  {% set activo = 'tarifas' %}{% include "_logistica_ser_nav.html" %}
+  <p class="small text-muted">C$ por bulto, <strong>sin IVA</strong>. Las celdas amarillas son tarifas todavía no conocidas: escríbalas cuando aparezcan en un estado de cuenta (también se guardan solas al escribirlas en un envío).
+    Conocidas: {{ conocidas }} de {{ total }}.</p>
+  {% if sin_tarifa %}
+  <div class="alert alert-warning small py-2 d-flex flex-wrap align-items-center gap-2">
+    <span>{{ sin_tarifa.values()|sum }} envío(s) quedaron sin tarifa:
+      {% for (d, t), n in sin_tarifa.items() %}{{ d }} {{ tamanos[t] }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}.</span>
+    <form method="post" action="{{ url_for('logistica_ser.aplicar_tarifas') }}" class="ms-auto"><button class="btn btn-sm btn-outline-dark">Aplicarles la tarifa de la tabla</button></form>
+  </div>{% endif %}
+  <form method="post">
+    <div class="d-flex flex-wrap gap-2 align-items-end mb-2">
+      <div><label class="form-label small mb-0" for="iva">IVA SER %</label><input id="iva" name="iva" type="number" step="0.01" min="0" max="100" value="{{ '%g'|format(iva) }}" class="form-control form-control-sm" style="width: 90px"></div>
+      <div><label class="form-label small mb-0" for="nuevo_destino">Agregar destino</label><input id="nuevo_destino" name="nuevo_destino" class="form-control form-control-sm text-uppercase" maxlength="80" style="width: 220px"></div>
+      <button class="btn btn-sm text-white ms-auto" style="background: #027266"><i class="bi bi-check2" aria-hidden="true"></i> Guardar tarifas</button>
+    </div>
+    <table class="table table-sm tabla-tar">
+      <thead class="table-light"><tr><th>Destino</th>{% for t, n in tamanos.items() %}<th class="text-end">{{ n }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for d in destinos %}<tr><td>{{ d }}</td>
+        {% for t, n in tamanos.items() %}{% set v = tarifas.get((d, t)) %}
+        <td><input name="t|{{ d }}|{{ t }}" type="number" step="0.01" min="0" class="form-control form-control-sm {{ 'vacia' if v is none }}" value="{{ '%.2f'|format(v) if v is not none else '' }}" aria-label="{{ d }} {{ n }}"></td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+    <button class="btn btn-sm text-white" style="background: #027266">Guardar tarifas</button>
+  </form>
+</div>
+{% endblock %}

@@ -150,10 +150,12 @@ SECCIONES = [
         ],
     },
     {
-        # Módulo de Entregas (router/entregas.py). Cada opción la ven solo los usuarios con el rol que la usa: al guardar los
+        # Módulo de Logística: Entregas (router/entregas.py); después, envíos por SER y combustible de los mensajeros.
+        # El id sigue siendo "entregas" para no tocar permisos ni enlaces.
+        # Entregas: cada opción la ven solo los usuarios con el rol que la usa: al guardar los
         # roles en «Usuarios y roles» se habilitan sus pantallas, y cada pantalla vuelve a validar el rol en el servidor.
-        "id": "entregas", "titulo": "Entregas", "menu": "Entregas", "icono": "bi-truck", "color": "naranja",
-        "descripcion": "Seguimiento de cada orden desde que el vendedor la envía hasta que se entrega.",
+        "id": "entregas", "titulo": "Logística", "menu": "Logística", "icono": "bi-truck", "color": "naranja",
+        "descripcion": "Entregas: seguimiento de cada orden desde que el vendedor la envía hasta que se entrega.",
         "grupos": [
             {"titulo": "Vendedor", "items": [
                 ("Subir orden", "/entregas/subir_orden", "bi-file-earmark-arrow-up", "PDF de la orden → vista previa → transporte y hora → enviar", "entregas pedido orden pdf envio"),
@@ -171,6 +173,12 @@ SECCIONES = [
             ]},
             {"titulo": "Mensajero", "items": [
                 ("Mis rutas", "/entregas/mis_rutas", "bi-geo-alt", "Paradas del día, «Salí» y registro de la entrega con fotos", "entregas mensajero parada foto"),
+            ]},
+            {"titulo": "Envíos SER", "items": [
+                ("Registro de envíos SER", "/logistica/ser", "bi-box-seam", "Envíos del día a SER, costo por tarifa y formato para entregar los bultos", "ser encomiendas paqueteria formato bultos destino tarifa"),
+                ("Directorio de clientes", "/logistica/clientes", "bi-person-lines-fill", "Direcciones y teléfonos corregidos por mensajería (varias tiendas por cliente)", "mensajeria clientes direccion telefono destino"),
+                ("Tarifas SER", "/logistica/ser/tarifas", "bi-cash-coin", "C$ por bulto según destino y tipo de paquete", "ser tarifas precio envio destino"),
+                ("Costo SER por vendedor", "/logistica/ser/reporte", "bi-graph-up-arrow", "Lo facturado contra lo que costó enviarlo por SER, por vendedor", "ser costo envio vendedor facturado flete"),
             ]},
             {"titulo": "Administración del módulo", "items": [
                 ("Catálogos y configuración", "/entregas/catalogos", "bi-sliders", "Bodegas, transportistas, horarios y tiempos de la alerta", "entregas transportistas horarios configuracion"),

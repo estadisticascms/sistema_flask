@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Formato SER {{ fecha.strftime('%d/%m/%Y') }}</title>
+<style>
+  @page { size: letter landscape; margin: 10mm; }
+  body { font-family: 'Times New Roman', serif; margin: 0; color: #000; }
+  .hoja { page-break-after: always; padding: 4mm 2mm; }
+  .hoja:last-child { page-break-after: auto; }
+  .cab { display: flex; justify-content: space-between; align-items: flex-start; }
+  .cab img { height: 52px; }
+  .ser { text-align: right; }
+  .ser .logo { font-family: Arial, sans-serif; font-weight: 900; font-size: 34px; letter-spacing: 2px; color: #d71920; line-height: 1; }
+  .ser .logo span { color: #1d3f8f; }
+  .ser .sub { font-family: Arial, sans-serif; font-size: 11px; letter-spacing: 3px; color: #1d3f8f; font-weight: 700; }
+  .fecha { margin-top: 6px; font-weight: 700; font-size: 13px; }
+  .fecha u { display: inline-block; min-width: 140px; text-align: center; }
+  h2 { text-align: center; font-family: Arial, sans-serif; font-size: 15px; margin: 4px 0 6px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { background: #ffff00; color: #0000cc; font-size: 12px; border: 1px solid #000; padding: 3px; }
+  td { border: 1px solid #000; font-size: 10px; text-align: center; padding: 2px 3px; height: 30px; overflow: hidden; }
+  td.n { width: 22px; }
+  .tot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 4px; font-weight: 700; font-size: 12px; }
+  .tot b { border-bottom: 1px solid #000; min-width: 40px; text-align: center; font-size: 14px; }
+  .firmas { display: flex; justify-content: space-between; margin-top: 38px; font-weight: 700; font-size: 12px; }
+  .firmas div { width: 40%; border-top: 1px solid #000; text-align: center; padding-top: 4px; }
+  .pagina { font-size: 10px; text-align: right; color: #444; }
+  .no-print { font-family: Arial, sans-serif; padding: 8px; background: #fff1e8; text-align: center; }
+  @media print { .no-print { display: none; } }
+</style></head>
+<body>
+<div class="no-print"><button onclick="window.print()">🖨️ Imprimir</button> · Hoja carta horizontal · {{ total_bultos }} bultos</div>
+{% for hoja in hojas %}
+<div class="hoja">
+  <div class="cab">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="Grupo Comersa" style="background: #1f1f1d; border-radius: 6px; padding: 4px 10px">
+    <div class="ser"><div class="logo">S<span>E</span>R</div><div class="sub">ENCOMIENDAS</div>
+      <div class="fecha">Fecha: <u>{{ fecha.strftime('%d/%m/%Y') }}</u></div></div>
+  </div>
+  <h2>Comercial La Esperanza S.A. (COMERSA)</h2>
+  <table>
+    <colgroup><col style="width: 3%"><col style="width: 17%"><col style="width: 25%"><col style="width: 9%"><col style="width: 15%"><col style="width: 12%"><col style="width: 11%"><col style="width: 8%"></colgroup>
+    <thead><tr><th>N°</th><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Factura</th><th>Destino</th><th>Tipo de paquete</th><th>Cantidad</th></tr></thead>
+    <tbody>
+    {% set base = loop.index0 * filas %}
+    {% for i in range(filas) %}{% set e = hoja[i] if i < hoja|length else none %}
+      <tr><td class="n">{{ base + i + 1 }}</td>
+        {% if e %}<td>{{ e.nombre }}</td><td>{{ e.direccion or '' }}</td><td>{{ e.telefono or '' }}</td><td>{{ e.facturas or '' }}</td>
+          <td>{{ e.destino }}</td><td>{{ tamanos[e.tamano] }}</td><td>{{ e.bultos }}</td>
+        {% else %}<td></td><td></td><td></td><td></td><td></td><td></td><td></td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="tot">{% if hojas|length > 1 %}Bultos de esta hoja <b>{{ hoja|sum(attribute='bultos') }}</b> &nbsp; {% endif %}Total bultos <b>{{ total_bultos }}</b></div>
+  <div class="firmas"><div>Entregué</div><div>Recibí</div></div>
+  {% if hojas|length > 1 %}<div class="pagina">Hoja {{ loop.index }} de {{ hojas|length }}</div>{% endif %}
+</div>
+{% endfor %}
+</body></html>

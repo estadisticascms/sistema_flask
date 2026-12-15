@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% block title %}Directorio de clientes · Logística{% endblock %}
+{% block content %}
+<style>.table td, .table th { white-space: normal; text-align: left; } .table .text-end { text-align: right; } .table .text-nowrap { white-space: nowrap; }
+  .tabla-cli td { font-size: .84rem; vertical-align: middle; } .tabla-cli .dir { max-width: 420px; } tr.inactivo td { opacity: .5; }
+  .varias { font-size: .68rem; font-weight: 700; border-radius: 10px; padding: 1px 7px; background: #e9f4f2; color: #027266; white-space: nowrap; }</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 1300px">
+  {% set activo = 'clientes' %}{% include "_logistica_ser_nav.html" %}
+  <p class="small text-muted mb-2">Direcciones corregidas por mensajería (un cliente puede tener varias: una por tienda). Al registrar un envío se escoge la dirección y se llenan dirección, teléfono y destino.
+    {{ conteo.n }} direcciones de {{ conteo.c }} clientes.</p>
+
+  <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+    <form method="get" class="d-flex gap-1 align-items-end">
+      <div><label class="form-label small mb-0" for="q">Buscar</label>
+        <input id="q" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Nombre, dirección, destino o teléfono" style="width: 300px"></div>
+      <label class="small ms-1"><input type="checkbox" name="inactivos" value="1" {{ 'checked' if inactivos }} onchange="this.form.submit()"> Ver desactivadas</label>
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-search" aria-hidden="true"></i> Buscar</button>
+    </form>
+    <a class="btn btn-sm text-white ms-auto" style="background: #027266" href="{{ url_for('logistica_ser.clientes', nueva=1) }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Nueva dirección</a>
+    <form method="post" action="{{ url_for('logistica_ser.clientes_cargar') }}" enctype="multipart/form-data" class="d-flex gap-1 align-items-end">
+      <div><label class="form-label small mb-0" for="archivo">Cargar lista (Excel o CSV)</label>
+        <input type="file" id="archivo" name="archivo" accept=".xlsx,.xlsm,.csv,.txt" class="form-control form-control-sm" required></div>
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> Cargar</button>
+    </form>
+  </div>
+  <p class="small text-muted mt-n2">La carga agrega las direcciones nuevas; las que ya están con el mismo cliente, dirección y teléfono no se repiten.</p>
+
+  {% if editar or nueva %}{% set e = editar or {} %}
+  <form method="post" action="{{ url_for('logistica_ser.cliente_guardar') }}" class="card card-body shadow-sm mb-3">
+    <h6>{{ 'Editar dirección' if editar else 'Nueva dirección' }}</h6>
+    <input type="hidden" name="id" value="{{ e.id or '' }}">
+    <div class="row g-2">
+      <div class="col-md-4"><label class="form-label small mb-0" for="nombre">Cliente *</label><input id="nombre" name="nombre" class="form-control form-control-sm" required maxlength="150" value="{{ e.nombre or '' }}"></div>
+      <div class="col-md-5"><label class="form-label small mb-0" for="direccion">Dirección</label><input id="direccion" name="direccion" class="form-control form-control-sm" maxlength="400" value="{{ e.direccion or '' }}"></div>
+      <div class="col-md-3"><label class="form-label small mb-0" for="telefono">Teléfono</label><input id="telefono" name="telefono" class="form-control form-control-sm" maxlength="60" value="{{ e.telefono or '' }}"></div>
+      <div class="col-md-3"><label class="form-label small mb-0" for="destino">Destino habitual</label><input id="destino" name="destino" class="form-control form-control-sm text-uppercase" list="listaDestinos" maxlength="80" value="{{ e.destino or '' }}">
+        <datalist id="listaDestinos">{% for d in destinos %}<option value="{{ d }}">{% endfor %}</datalist></div>
+      <div class="col-md-2"><label class="form-label small mb-0" for="activo">Estado</label>
+        <select id="activo" name="activo" class="form-select form-select-sm"><option value="1">Activa</option><option value="0" {{ 'selected' if editar and not e.activo }}>Desactivada</option></select></div>
+    </div>
+    <div class="mt-2 d-flex gap-2"><button class="btn btn-sm text-white" style="background: #027266">Guardar</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_ser.clientes', q=q) }}">Cancelar</a></div>
+  </form>
+  {% endif %}
+
+  <div class="table-responsive"><table class="table table-sm table-hover tabla-cli">
+    <thead class="table-light"><tr><th>Cliente</th><th>Dirección</th><th>Teléfono</th><th>Destino habitual</th><th class="text-end">Envíos</th><th>Último envío</th><th></th></tr></thead>
+    <tbody>
+    {% for x in lista %}
+      <tr class="{{ 'inactivo' if not x.activo }}"><td class="fw-semibold">{{ x.nombre }} {% if varias[x.nombre] > 1 %}<span class="varias">{{ varias[x.nombre] }} direcciones</span>{% endif %}</td>
+        <td class="dir">{{ x.direccion or '' }}</td><td class="text-nowrap">{{ x.telefono or '' }}</td><td>{{ x.destino or '' }}</td>
+        <td class="text-end">{{ x.envios }}</td><td>{{ x.ultimo.strftime('%d/%m/%Y') if x.ultimo else '' }}</td>
+        <td><a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('logistica_ser.clientes', editar=x.id, q=q) }}" aria-label="Editar {{ x.nombre }}"><i class="bi bi-pencil" aria-hidden="true"></i></a></td></tr>
+    {% else %}
+      <tr><td colspan="7" class="text-center text-muted py-3">{{ 'Sin resultados.' if q else 'El directorio está vacío: cargue la lista de clientes de mensajería.' }}</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+  {% if lista|length >= 500 %}<p class="small text-muted">Se muestran las primeras 500: use el buscador.</p>{% endif %}
+</div>
+{% endblock %}
