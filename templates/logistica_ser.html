@@ -28,7 +28,8 @@
           <a class="btn btn-outline-secondary" href="{{ url_for('logistica_ser.registro', fecha=siguiente) }}" aria-label="Día siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </div></div>
     </form>
-    <a class="btn btn-sm text-white ms-auto" style="background: #FE6412" href="{{ url_for('logistica_ser.formato', fecha=fecha.isoformat()) }}" target="_blank" rel="noopener">
+    <a class="btn btn-sm btn-outline-secondary ms-auto" href="{{ url_for('logistica_ser.importar') }}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> Importar envíos desde Excel</a>
+    <a class="btn btn-sm text-white" style="background: #FE6412" href="{{ url_for('logistica_ser.formato', fecha=fecha.isoformat()) }}" target="_blank" rel="noopener">
       <i class="bi bi-printer" aria-hidden="true"></i> Imprimir formato SER ({{ total.bultos }} bultos)</a>
   </div>
 

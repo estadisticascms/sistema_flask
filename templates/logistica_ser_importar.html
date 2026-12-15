@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% block title %}Importar envíos SER · Logística{% endblock %}
+{% block content %}
+<style>.table td, .table th { white-space: normal; text-align: left; font-size: .82rem; vertical-align: middle; } .table .text-end { text-align: right; }
+  .kpi-s { background: #f6f5f1; border-radius: 10px; padding: 8px 14px; } .kpi-s .v { font-size: 1.3rem; font-weight: 800; color: #027266; }
+  .kpi-s .e { font-size: .72rem; font-weight: 700; text-transform: uppercase; color: #52514e; }
+  .est { font-size: .7rem; font-weight: 700; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+  .est.nuevo { background: #e9f4f2; color: #027266; } .est.repetido { background: #eceae4; color: #52514e; } .est.error { background: #fde8e6; color: #b42318; }
+  tr.repetido td { color: #8a8984; } .table td:nth-child(5) { min-width: 260px; } .table td:nth-child(4) { min-width: 200px; }</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 1300px">
+  {% set activo = 'registro' %}{% include "_logistica_ser_nav.html" %}
+  <h6><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> Importar envíos desde el Excel de registro</h6>
+  <p class="small text-muted">Columnas: Fecha, Nombre, Dirección, Teléfono, Factura(s), Destino, Tamaño y Cantidad (como el registro que llevaban en Excel). Primero se muestra la vista previa; nada se guarda hasta confirmar.
+    Los envíos ya registrados (misma fecha, cliente y facturas) no se repiten, así que puede subir el mismo archivo otra vez con más días.</p>
+  <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+    <div><label class="form-label small mb-0" for="archivo">Archivo (Excel o CSV)</label>
+      <input type="file" id="archivo" name="archivo" accept=".xlsx,.xlsm,.csv,.txt" class="form-control form-control-sm" required></div>
+    <button class="btn btn-sm text-white" style="background: #027266"><i class="bi bi-eye" aria-hidden="true"></i> Ver vista previa</button>
+  </form>
+
+  {% if filas is not none %}
+  <h6 class="mt-2">Vista previa de «{{ archivo }}»</h6>
+  <div class="d-flex flex-wrap gap-2 mb-2">
+    <div class="kpi-s"><div class="e">Envíos por importar</div><div class="v">{{ resumen.nuevas }} · {{ resumen.bultos }} bultos</div></div>
+    <div class="kpi-s"><div class="e">Ya registrados</div><div class="v" style="color: #52514e">{{ resumen.repetidas }}</div></div>
+    {% if resumen.errores %}<div class="kpi-s" style="background: #fde8e6"><div class="e">Con errores (no se importan)</div><div class="v" style="color: #b42318">{{ resumen.errores }}</div></div>{% endif %}
+    <div class="kpi-s"><div class="e">Sin tarifa</div><div class="v" style="color: #9a3412">{{ resumen.sin_tarifa }}</div></div>
+    <div class="kpi-s"><div class="e">🚩 dirección o teléfono distinto</div><div class="v" style="color: #b42318">{{ resumen.con_bandera }}</div></div>
+  </div>
+  {% if resumen.por_dia %}<p class="small mb-2">Por día: {% for d, x in resumen.por_dia %}<span class="me-2">{{ d[8:10] }}/{{ d[5:7] }}: {{ x.envios }} env. / {{ x.bultos }} bultos</span>{% endfor %}</p>{% endif %}
+
+  {% if resumen.nuevas %}
+  <form method="post" action="{{ url_for('logistica_ser.importar_confirmar') }}" class="card card-body py-2 mb-3" style="background: #fff8f3; border-color: #ffd2b8">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% if resumen.sin_directorio %}
+    <label class="small mb-1"><input type="checkbox" name="agregar_directorio" value="1" checked> Agregar al directorio los {{ resumen.sin_directorio|length }} clientes que no están:
+      <span class="text-muted">{{ resumen.sin_directorio[:12]|join(', ') }}{% if resumen.sin_directorio|length > 12 %} y {{ resumen.sin_directorio|length - 12 }} más{% endif %}</span></label>
+    {% endif %}
+    <div><button class="btn btn-sm text-white" style="background: #FE6412"><i class="bi bi-check2-all" aria-hidden="true"></i> Importar {{ resumen.nuevas }} envíos</button></div>
+  </form>
+  {% endif %}
+
+  <div class="table-responsive"><table class="table table-sm">
+    <thead class="table-light"><tr><th>Fila</th><th>Estado</th><th>Fecha</th><th>Nombre</th><th>Dirección</th><th>Teléfono</th><th>Factura(s)</th><th>Destino</th><th>Tamaño</th><th class="text-end">Cant.</th><th class="text-end">Tarifa</th></tr></thead>
+    <tbody>{% for r in filas %}<tr class="{{ r.estado }}">
+      <td>{{ r.fila }}</td>
+      <td><span class="est {{ r.estado }}">{{ {'nuevo': 'Nuevo', 'repetido': 'Ya registrado', 'error': 'Falta ' ~ r.errores|join(', ')}[r.estado] }}</span></td>
+      <td class="text-nowrap">{{ (r.fecha[8:10] ~ '/' ~ r.fecha[5:7] ~ '/' ~ r.fecha[:4]) if r.fecha else '' }}</td>
+      <td>{{ r.nombre }}{% if not r.cliente_id and r.estado == 'nuevo' %} <span class="est repetido">no está en el directorio</span>{% endif %}</td>
+      <td>{{ r.direccion }}{% if r.dir_cambio %} <span class="bandera">🚩</span>{% endif %}</td>
+      <td class="text-nowrap">{{ r.telefono }}{% if r.tel_cambio %} <span class="bandera">🚩</span>{% endif %}</td>
+      <td>{{ r.facturas }}</td><td>{{ r.destino }}</td><td>{{ tamanos.get(r.tamano, '') }}</td><td class="text-end">{{ r.bultos }}</td>
+      <td class="text-end">{{ '%.2f'|format(r.tarifa) if r.tarifa is not none else '' }}{% if r.tarifa is none and r.estado == 'nuevo' %}<span class="pend">sin tarifa</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endblock %}

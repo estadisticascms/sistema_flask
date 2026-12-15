@@ -6,6 +6,10 @@
   y se puede guardar el dato en el directorio (corregir esa dirección o agregarla como otra).
   La tarifa (C$ por bulto, sin IVA) sale de log_ser_tarifas por destino y tamaño; si no se conoce, la escrita en el envío se
   guarda en la tabla para los siguientes. Costo = tarifa × bultos + IVA. El envío lo paga la empresa.
+- Importar envíos (/logistica/ser/importar): el Excel de registro que se llevaba antes (Fecha, Nombre, Dirección, Teléfono,
+  Factura(s), Destino, Tamaño, Cantidad). Vista previa y luego se confirma. Cada envío se amarra a la dirección del directorio
+  con el mismo nombre (la de igual dirección, si no la de igual destino) y queda con la bandera si dirección o teléfono cambian.
+  No se repiten los envíos ya registrados (misma fecha, cliente y facturas).
 - Formato SER (/logistica/ser/formato): el mismo formato que se imprime para entregar los bultos (15 renglones por hoja).
 - Directorio de clientes (/logistica/clientes): direcciones corregidas por mensajería; se carga desde su lista (Excel o CSV).
 - Tarifas (/logistica/ser/tarifas): destino × tamaño; las vacías son tarifas todavía no conocidas.
@@ -15,12 +19,16 @@
 """
 import csv
 import io
+import json
+import os
+import secrets
+import time
 import re
 import unicodedata
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -285,6 +293,227 @@ def formato():
     hojas = [envios[i:i + FILAS_HOJA] for i in range(0, len(envios), FILAS_HOJA)] or [[]]
     return render_template("logistica_ser_formato.html", fecha=fecha, hojas=hojas, filas=FILAS_HOJA, tamanos=TAMANOS,
                            total_bultos=sum(e["bultos"] for e in envios))
+
+
+# -----------------------------
+# Importar envíos desde el Excel de registro
+# -----------------------------
+COLUMNAS_IMPORTAR = {"FECHA": "fecha", "NOMBRE": "nombre", "CLIENTE": "nombre", "DIRECCION": "direccion", "TELEFONO": "telefono",
+                     "FACTURA": "facturas", "DESTINO": "destino", "TAMANO": "tamano", "TIPODEPAQUETE": "tamano",
+                     "CANTIDAD": "bultos", "BULTOS": "bultos"}
+
+
+def carpeta_temporal():
+    ruta = os.path.join(current_app.config["UPLOAD_FOLDER"], "logistica", "tmp")
+    os.makedirs(ruta, exist_ok=True)
+    limite = time.time() - 6 * 3600
+    for nombre in os.listdir(ruta):
+        try:
+            if os.path.getmtime(os.path.join(ruta, nombre)) < limite:
+                os.remove(os.path.join(ruta, nombre))
+        except OSError:
+            pass
+    return ruta
+
+
+def a_fecha_excel(v):
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    texto = str(v or "").strip()[:10]
+    for formato in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(texto, formato).date()
+        except ValueError:
+            continue
+    return None
+
+
+def leer_envios_excel(archivo):
+    """Filas del registro de envíos (Excel o CSV). Devuelve (filas, error)."""
+    nombre = (archivo.filename or "").lower()
+    if nombre.endswith((".xlsx", ".xlsm")):
+        wb = load_workbook(archivo, read_only=True, data_only=True)
+        hojas = [wb[n] for n in wb.sheetnames]
+        tablas = [[list(r) for r in ws.iter_rows(values_only=True)] for ws in hojas]
+    else:
+        crudo = archivo.read()
+        texto = next((crudo.decode(c) for c in ("utf-8-sig", "cp1252", "latin-1") if _decodifica(crudo, c)), "")
+        sep = ";" if texto.count(";") >= texto.count(",") else ","
+        tablas = [list(csv.reader(io.StringIO(texto), delimiter=sep))]
+    for tabla in tablas:   # la primera hoja que tenga los encabezados Fecha, Nombre y Destino
+        for i, fila in enumerate(tabla[:30]):
+            cab = [comparable(str(c or "")) for c in fila]
+            col = {}
+            for j, c in enumerate(cab):
+                campo = next((v for k, v in COLUMNAS_IMPORTAR.items() if c.startswith(k)), None)
+                if campo and campo not in col:
+                    col[campo] = j
+            if {"fecha", "nombre", "destino"} <= set(col):
+                filas = []
+                for n, f in enumerate(tabla[i + 1:], start=i + 2):
+                    def valor(campo):
+                        j = col.get(campo)
+                        return f[j] if j is not None and j < len(f) else None
+                    if not any(str(valor(k) or "").strip() for k in ("nombre", "facturas", "destino")):
+                        continue
+                    filas.append({"fila": n, "fecha": valor("fecha"), "nombre": valor("nombre"), "direccion": valor("direccion"),
+                                  "telefono": valor("telefono"), "facturas": valor("facturas"), "destino": valor("destino"),
+                                  "tamano": valor("tamano"), "bultos": valor("bultos")})
+                return filas, None
+    return None, "No encontré los encabezados Fecha, Nombre y Destino en el archivo."
+
+
+def _decodifica(crudo, codificacion):
+    try:
+        crudo.decode(codificacion)
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def preparar_importacion(filas, cursor):
+    """Valida y amarra cada fila al directorio, a la tarifa y a los envíos ya registrados."""
+    cursor.execute("SELECT id, nombre, direccion, telefono, destino FROM log_clientes WHERE activo = 1")
+    directorio = defaultdict(list)
+    for c in cursor.fetchall():
+        directorio[comparable(c["nombre"])].append(c)
+    tarifas = leer_tarifas(cursor)
+    fechas = [a_fecha_excel(f["fecha"]) for f in filas]
+    fechas = [f for f in fechas if f]
+    ya = set()
+    if fechas:
+        cursor.execute("SELECT fecha, nombre, facturas FROM log_ser_envios WHERE anulado = 0 AND fecha BETWEEN %s AND %s",
+                       (min(fechas), max(fechas)))
+        ya = {(r["fecha"].isoformat(), comparable(r["nombre"]), "/".join(numeros_factura(r["facturas"]))) for r in cursor.fetchall()}
+    tam = {"PEQUENO": "PEQUENO", "MEDIANO": "MEDIANO", "GRANDE": "GRANDE"}
+    salida, vistos = [], set()
+    for f in filas:
+        r = {"fila": f["fila"], "errores": []}
+        fecha = a_fecha_excel(f["fecha"])
+        r["fecha"] = fecha.isoformat() if fecha else None
+        r["nombre"] = re.sub(r"\s+", " ", str(f["nombre"] or "").strip().upper())[:150]
+        r["direccion"] = str(f["direccion"] or "").strip()[:400]
+        telefono = f["telefono"]
+        r["telefono"] = (str(int(telefono)) if isinstance(telefono, float) and telefono.is_integer() else str(telefono or "")).strip()[:60]
+        r["facturas"] = "/".join(numeros_factura(str(f["facturas"] or "")))[:150]
+        r["destino"] = normalizar_destino(str(f["destino"] or ""))[:80]
+        r["tamano"] = tam.get(comparable(str(f["tamano"] or "PEQUENO")), "")
+        try:
+            r["bultos"] = int(float(str(f["bultos"] or 1).strip()))
+        except ValueError:
+            r["bultos"] = 0
+        if not fecha:
+            r["errores"].append("fecha")
+        if not r["nombre"]:
+            r["errores"].append("nombre")
+        if not r["destino"]:
+            r["errores"].append("destino")
+        if not r["tamano"]:
+            r["errores"].append("tamaño")
+        if r["bultos"] < 1:
+            r["errores"].append("cantidad")
+        # Dirección del directorio: la de igual dirección; si no, la de igual destino; si no, la primera
+        opciones = directorio.get(comparable(r["nombre"]), [])
+        elegido = (next((c for c in opciones if comparable(c["direccion"]) == comparable(r["direccion"])), None)
+                   or next((c for c in opciones if c["destino"] == r["destino"]), None) or (opciones[0] if opciones else None))
+        r["cliente_id"] = elegido["id"] if elegido else None
+        r["dir_cambio"] = bool(elegido) and comparable(elegido["direccion"]) != comparable(r["direccion"])
+        r["tel_cambio"] = bool(elegido) and comparable(elegido["telefono"]) != comparable(r["telefono"])
+        r["tarifa"] = tarifas.get((r["destino"], r["tamano"]))
+        clave = (r["fecha"], comparable(r["nombre"]), r["facturas"])
+        r["repetido"] = clave in ya or clave in vistos
+        vistos.add(clave)
+        r["estado"] = "error" if r["errores"] else ("repetido" if r["repetido"] else "nuevo")
+        salida.append(r)
+    return salida
+
+
+@logistica_ser_bp.route("/logistica/ser/importar", methods=["GET", "POST"])
+@requiere_acceso("log_ser_envios")
+def importar():
+    if request.method == "GET":
+        return render_template("logistica_ser_importar.html", filas=None)
+    archivo = request.files.get("archivo")
+    if not archivo or not archivo.filename:
+        flash("Escoja el archivo del registro de envíos.", "warning")
+        return redirect(url_for("logistica_ser.importar"))
+    filas, error = leer_envios_excel(archivo)
+    if error:
+        flash(error, "warning")
+        return redirect(url_for("logistica_ser.importar"))
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        filas = preparar_importacion(filas, cursor)
+    finally:
+        cursor.close()
+        conn.close()
+    token = secrets.token_hex(12)
+    with open(os.path.join(carpeta_temporal(), token + ".json"), "w", encoding="utf-8") as fh:
+        json.dump(filas, fh)
+    nuevas = [r for r in filas if r["estado"] == "nuevo"]
+    por_dia = defaultdict(lambda: {"envios": 0, "bultos": 0})
+    for r in nuevas:
+        por_dia[r["fecha"]]["envios"] += 1
+        por_dia[r["fecha"]]["bultos"] += r["bultos"]
+    resumen = {"nuevas": len(nuevas), "repetidas": sum(r["estado"] == "repetido" for r in filas),
+               "errores": sum(r["estado"] == "error" for r in filas), "bultos": sum(r["bultos"] for r in nuevas),
+               "sin_tarifa": sum(r["tarifa"] is None for r in nuevas),
+               "sin_directorio": sorted({r["nombre"] for r in nuevas if not r["cliente_id"]}),
+               "con_bandera": sum(r["dir_cambio"] or r["tel_cambio"] for r in nuevas),
+               "por_dia": sorted(por_dia.items())}
+    return render_template("logistica_ser_importar.html", filas=filas, token=token, resumen=resumen, tamanos=TAMANOS,
+                           archivo=archivo.filename)
+
+
+@logistica_ser_bp.route("/logistica/ser/importar/confirmar", methods=["POST"])
+@requiere_acceso("log_ser_envios")
+def importar_confirmar():
+    token = request.form.get("token", "")
+    ruta = os.path.join(carpeta_temporal(), token + ".json")
+    if not re.fullmatch(r"[0-9a-f]{24}", token) or not os.path.isfile(ruta):
+        flash("La vista previa venció: vuelva a subir el archivo.", "warning")
+        return redirect(url_for("logistica_ser.importar"))
+    with open(ruta, encoding="utf-8") as fh:
+        filas = json.load(fh)
+    agregar_directorio = request.form.get("agregar_directorio") == "1"
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        filas = [r for r in preparar_importacion(filas, cursor) if r["estado"] == "nuevo"]   # otra vez: por si cambió algo
+        iva = iva_ser(cursor)
+        nuevos_clientes = {}
+        for r in filas:
+            cliente_id = r["cliente_id"]
+            if not cliente_id and agregar_directorio:
+                clave = comparable(r["nombre"])
+                if clave not in nuevos_clientes:
+                    cursor.execute("INSERT INTO log_clientes (nombre, direccion, telefono, destino, actualizado_por) "
+                                   "VALUES (%s, %s, %s, %s, %s)", (r["nombre"], r["direccion"] or None, r["telefono"] or None,
+                                                                   r["destino"], usuario()))
+                    nuevos_clientes[clave] = cursor.lastrowid
+                cliente_id = nuevos_clientes[clave]
+            cursor.execute("INSERT IGNORE INTO log_ser_destinos (destino) VALUES (%s)", (r["destino"],))
+            cursor.execute("INSERT INTO log_ser_envios (fecha, cliente_id, nombre, direccion, telefono, facturas, destino, tamano, bultos, "
+                           "tarifa, iva_pct, direccion_cambiada, telefono_cambiado, registrado_por) "
+                           "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                           (r["fecha"], cliente_id, r["nombre"], r["direccion"] or None, r["telefono"] or None, r["facturas"] or None,
+                            r["destino"], r["tamano"], r["bultos"], r["tarifa"], iva, int(r["dir_cambio"]), int(r["tel_cambio"]),
+                            usuario()))
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+    try:
+        os.remove(ruta)
+    except OSError:
+        pass
+    flash(f"✅ {len(filas)} envíos importados" + (f"; {len(nuevos_clientes)} clientes nuevos agregados al directorio" if nuevos_clientes else "")
+          + ".", "success")
+    fechas = sorted(r["fecha"] for r in filas)
+    return redirect(url_for("logistica_ser.reporte", desde=fechas[0], hasta=fechas[-1]) if fechas else url_for("logistica_ser.importar"))
 
 
 # -----------------------------
