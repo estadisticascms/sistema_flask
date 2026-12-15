@@ -6,9 +6,11 @@
 
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.recorridos', fecha=anterior.isoformat()) }}" title="Día anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i><span class="visually-hidden">Día anterior</span></a>
-    <form method="get" class="d-flex gap-2"><input type="date" name="fecha" value="{{ fecha.isoformat() }}" max="{{ hoy.isoformat() }}" class="form-control form-control-sm" aria-label="Fecha" onchange="this.form.submit()"></form>
-    {% if siguiente <= hoy %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.recorridos', fecha=siguiente.isoformat()) }}" title="Día siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden">Día siguiente</span></a>{% endif %}
+    <form method="get" class="d-flex gap-2"><input type="date" name="fecha" value="{{ fecha.isoformat() }}" max="{{ maximo.isoformat() }}" class="form-control form-control-sm" aria-label="Fecha" onchange="this.form.submit()"></form>
+    {% if siguiente <= maximo %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('logistica_comb.recorridos', fecha=siguiente.isoformat()) }}" title="Día siguiente"><i class="bi bi-chevron-right" aria-hidden="true"></i><span class="visually-hidden">Día siguiente</span></a>{% endif %}
     <strong class="ms-1">{{ fecha.strftime('%d/%m/%Y') }}</strong>
+    {% if fecha == hoy %}<span class="badge" style="background: #027266">Hoy</span>{% elif fecha > hoy %}<span class="badge" style="background: #FE6412">Programadas</span>
+    {% else %}<a class="small" href="{{ url_for('logistica_comb.recorridos') }}">Ir a hoy</a>{% endif %}
     {% if ser.n %}<span class="chip">Este día hay {{ ser.n }} envío(s) SER registrados · {{ ser.b }} bultos</span>{% endif %}
   </div>
 
@@ -38,17 +40,26 @@
   <datalist id="lista-mensajeros">{% for m in mensajeros %}<option value="{{ m }}">{% endfor %}</datalist>
 
   <h6>Gestiones del {{ fecha.strftime('%d/%m/%Y') }} · {{ total }}</h6>
+  {% if total %}<p class="small text-muted mb-2">Las que no se hicieron: márquelas y páselas al día siguiente (o a otro día) sin volver a digitarlas.</p>
+  <form method="post" action="{{ url_for('logistica_comb.recorridos_pasar') }}" id="form-pasar" onsubmit="return revisarPasar()">
+    <input type="hidden" name="fecha" value="{{ fecha.isoformat() }}"></form>{% endif %}
   {% for v, lista in grupos %}
   <div class="mb-3">
     <div class="fw-semibold" style="color: #027266"><i class="bi bi-truck" aria-hidden="true"></i> {{ v.nombre if v }} <span class="text-muted small">{{ v.placa if v }}</span> · {{ lista|length }} gestión(es)</div>
     <table class="table table-sm tabla-c mb-0">
-      <thead class="table-light"><tr><th>Mensajero</th><th>Gestión</th><th>Área</th><th>Lugar / cliente</th><th>Nota</th><th></th></tr></thead>
-      <tbody>{% for r in lista %}<tr><td>{{ r.mensajero }}</td><td>{{ tipos[r.tipo] }}</td><td>{{ areas[r.area] }}</td><td>{{ r.lugar or '' }}</td><td class="small">{{ r.nota or '' }}</td>
+      <thead class="table-light"><tr><th style="width: 2rem"><input type="checkbox" class="form-check-input marcar-grupo" aria-label="Marcar todas las de este vehículo"></th><th>Mensajero</th><th>Gestión</th><th>Área</th><th>Lugar / cliente</th><th>Nota</th><th></th></tr></thead>
+      <tbody>{% for r in lista %}<tr><td><input type="checkbox" class="form-check-input marca" name="ids" value="{{ r.id }}" form="form-pasar" aria-label="Marcar {{ tipos[r.tipo] }} {{ r.lugar or '' }}"></td><td>{{ r.mensajero }}</td><td>{{ tipos[r.tipo] }}</td><td>{{ areas[r.area] }}</td><td>{{ r.lugar or '' }}</td><td class="small">{{ r.nota or '' }}</td>
         <td class="text-end"><form method="post" action="{{ url_for('logistica_comb.recorrido_borrar', id_=r.id) }}" onsubmit="return confirm('¿Borrar esta gestión?')">
           <button class="btn btn-sm btn-outline-danger py-0" title="Borrar"><i class="bi bi-trash" aria-hidden="true"></i><span class="visually-hidden">Borrar</span></button></form></td></tr>{% endfor %}</tbody>
     </table>
   </div>
   {% else %}<p class="text-muted small">Todavía no hay gestiones anotadas este día.</p>{% endfor %}
+  {% if total %}
+  <div class="d-flex flex-wrap align-items-end gap-2 p-2 rounded mb-2" style="background: #fff1e8">
+    <div><label class="form-label small mb-0" for="nueva_fecha">Pasar las marcadas al</label>
+      <input type="date" id="nueva_fecha" name="nueva_fecha" form="form-pasar" class="form-control form-control-sm" value="{{ siguiente.isoformat() }}" max="{{ maximo.isoformat() }}"></div>
+    <button class="btn btn-sm text-white" style="background: #FE6412" form="form-pasar"><i class="bi bi-arrow-right-circle" aria-hidden="true"></i> Pasar marcadas (<span id="n-marcadas">0</span>)</button>
+  </div>{% endif %}
 
   {% if recientes %}<p class="small text-muted mt-3 mb-1">Días recientes con gestiones:</p>
   <div class="d-flex flex-wrap gap-1">{% for r in recientes %}<a class="btn btn-sm {{ 'text-white' if r.fecha == fecha else 'btn-outline-secondary' }}" {% if r.fecha == fecha %}style="background: #027266"{% endif %} href="{{ url_for('logistica_comb.recorridos', fecha=r.fecha.isoformat()) }}">{{ r.fecha.strftime('%d/%m') }} · {{ r.n }}</a>{% endfor %}</div>{% endif %}
@@ -68,5 +79,18 @@
   tipo.addEventListener('change', () => { if (['ENTREGA_CLIENTE', 'SER'].includes(tipo.value)) area.value = 'VENTAS'; });
   if (veh.value) document.getElementById('tipo').focus();
 })();
+(function () {
+  const contar = () => { const n = document.getElementById('n-marcadas'); if (n) n.textContent = document.querySelectorAll('.marca:checked').length; };
+  document.querySelectorAll('.marcar-grupo').forEach(g => g.addEventListener('change', () => {
+    g.closest('table').querySelectorAll('.marca').forEach(c => { c.checked = g.checked; });
+    contar();
+  }));
+  document.querySelectorAll('.marca').forEach(c => c.addEventListener('change', contar));
+})();
+function revisarPasar() {
+  const n = document.querySelectorAll('.marca:checked').length;
+  if (!n) { alert('Marque las gestiones que pasan a otro día.'); return false; }
+  return true;
+}
 </script>
 {% endblock %}

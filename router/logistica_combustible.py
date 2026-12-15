@@ -41,6 +41,7 @@ VERDE, NARANJA = "027266", "FE6412"
 RINDE_MENOS = 0.8          # aviso si en el período un vehículo rinde menos del 80 % de sus 90 días anteriores
 DIAS_NORMAL = 90
 LADO_FOTO, CALIDAD_FOTO = 1600, 80
+DIAS_PROGRAMAR = 60        # hasta cuántos días adelante se pueden programar gestiones
 
 
 # -----------------------------
@@ -339,7 +340,8 @@ def orden_foto(id_):
 @logistica_comb_bp.route("/logistica/combustible/recorridos")
 @requiere_acceso("log_combustible")
 def recorridos():
-    fecha = fecha_param(request.args.get("fecha"), date.today())
+    hoy = date.today()
+    fecha = min(fecha_param(request.args.get("fecha"), hoy), hoy + timedelta(days=DIAS_PROGRAMAR))
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
@@ -348,7 +350,7 @@ def recorridos():
         cursor.execute("SELECT * FROM log_recorridos WHERE fecha = %s ORDER BY vehiculo_id, id", (fecha,))
         lista = cursor.fetchall()
         cursor.execute("SELECT fecha, COUNT(*) AS n FROM log_recorridos WHERE fecha >= %s GROUP BY fecha ORDER BY fecha DESC",
-                       (fecha - timedelta(days=30),))
+                       (min(fecha, hoy) - timedelta(days=30),))
         recientes = cursor.fetchall()
         cursor.execute("SELECT COUNT(*) AS n, COALESCE(SUM(bultos), 0) AS b FROM log_ser_envios WHERE fecha = %s AND anulado = 0", (fecha,))
         ser = cursor.fetchone()
@@ -365,7 +367,8 @@ def recorridos():
                            total=len(lista), vehiculos=[v for v in vehiculos if v["activo"]], mensajeros=mensajeros,
                            datos_js=datos_js, tipos=TIPOS_GESTION, areas=AREAS, recientes=recientes, ser=ser,
                            ultimo={"vehiculo_id": request.args.get("vehiculo", type=int), "mensajero": request.args.get("mensajero", "")},
-                           anterior=fecha - timedelta(days=1), siguiente=fecha + timedelta(days=1), hoy=date.today())
+                           anterior=fecha - timedelta(days=1), siguiente=fecha + timedelta(days=1), hoy=hoy,
+                           maximo=hoy + timedelta(days=DIAS_PROGRAMAR))
 
 
 @logistica_comb_bp.route("/logistica/combustible/recorridos/guardar", methods=["POST"])
@@ -395,6 +398,35 @@ def recorrido_guardar():
     flash(f"Gestión agregada: {TIPOS_GESTION[tipo]} · {mensajero}.", "success")
     # Se queda en el mismo vehículo y mensajero para anotar la siguiente gestión rápido
     return redirect(url_for("logistica_comb.recorridos", fecha=fecha.isoformat(), vehiculo=vehiculo_id, mensajero=mensajero))
+
+
+@logistica_comb_bp.route("/logistica/combustible/recorridos/pasar", methods=["POST"])
+@requiere_acceso("log_combustible")
+def recorridos_pasar():
+    """Las gestiones programadas que no se hicieron pasan a otro día (por defecto el siguiente) sin volver a digitarlas."""
+    origen = fecha_param(request.form.get("fecha"), date.today())
+    destino = fecha_param(request.form.get("nueva_fecha"), origen + timedelta(days=1))
+    ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+    if not ids:
+        flash("Marque las gestiones que pasan a otro día.", "warning")
+        return redirect(url_for("logistica_comb.recorridos", fecha=origen.isoformat()))
+    if destino == origen or destino > date.today() + timedelta(days=DIAS_PROGRAMAR):
+        flash("Escoja otro día para pasarlas.", "warning")
+        return redirect(url_for("logistica_comb.recorridos", fecha=origen.isoformat()))
+    marcas = ",".join(["%s"] * len(ids))
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("UPDATE log_recorridos SET fecha = %s, nota = LEFT(CONCAT_WS(' · ', %s, nota), 200) "
+                       f"WHERE fecha = %s AND id IN ({marcas})",
+                       [destino, f"Pasó del {origen.strftime('%d/%m')}", origen] + ids)
+        n = cursor.rowcount
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+    flash(f"{n} gestión(es) pasaron al {destino.strftime('%d/%m/%Y')}.", "success")
+    return redirect(url_for("logistica_comb.recorridos", fecha=destino.isoformat()))
 
 
 @logistica_comb_bp.route("/logistica/combustible/recorridos/<int:id_>/borrar", methods=["POST"])
