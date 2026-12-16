@@ -4,23 +4,30 @@ Para agregar una pantalla nueva, agréguela en el grupo que corresponda y aparec
 
 Cada opción: (título, url, icono, descripción, palabras de búsqueda opcionales).
 Las secciones con "acceso_rapido" repiten pantallas de otras áreas (atajos para Gerencia); no definen permisos propios.
+Las secciones con "pantalla": True se abren también como pantalla de botones (/area/<id>): primero un botón por grupo y, al
+escoger uno, un botón por opción. Cada grupo puede llevar "icono" y "descripcion" para su botón.
 El menú de cada usuario solo muestra las pantallas que tiene habilitadas en Accesos."""
-from flask import current_app, g, session
+import re
+import unicodedata
+
+from flask import Blueprint, abort, current_app, g, redirect, render_template, request, session, url_for
 
 from utils.db import get_connection
+
+menu_bp = Blueprint("menu", __name__)
 
 # color: "naranja" (#FE6412) o "verde" (#027266), colores corporativos; "gris" para administración
 SECCIONES = [
     {
-        "id": "gerencia", "titulo": "Gerencia", "menu": "Gerencia", "icono": "bi-speedometer", "color": "verde", "acceso_rapido": True,
+        "id": "gerencia", "titulo": "Gerencia", "menu": "Gerencia", "icono": "bi-speedometer", "color": "verde", "acceso_rapido": True, "pantalla": True,
         "descripcion": "Lo que gerencia general revisa: ventas del mes, recuperación, cartera, compras e inventario lento.",
         "grupos": [
-            {"titulo": "Tableros", "items": [
+            {"titulo": "Tableros", "icono": "bi-speedometer2", "descripcion": "Ventas del mes, resumen general y mapa por departamento", "items": [
                 ("Resumen de ventas", "/dashboard", "bi-speedometer2", "Mes en curso: ventas, recuperación, cartera e ingresos", "gerencia indicadores kpi mes"),
                 ("Resumen general", "/resumen", "bi-collection", "Ventas y recuperación", "gerencia"),
                 ("Ventas por departamento (mapa)", "/ventas_departamento", "bi-map", "Mapa, segmento, familia y subfamilia", "gerencia"),
             ]},
-            {"titulo": "Riesgo y oportunidades", "items": [
+            {"titulo": "Riesgo y oportunidades", "icono": "bi-shield-exclamation", "descripcion": "Cartera, lo que ingresó y el inventario lento", "items": [
                 ("Análisis de cartera", "/analisis_cartera", "bi-wallet2", "Crédito vs. recuperación, límites y recomendación", "gerencia mora vencido"),
                 ("Seguimiento de ingresos", "/seguimiento_ingresos", "bi-box-arrow-in-down", "Lo que ingresó: cuánto se vendió y a quién", "gerencia compras"),
                 ("Poco movimiento y marketing", "/productos_poco_movimiento", "bi-megaphone", "Inventario lento, precios y estrategia", "gerencia"),
@@ -28,10 +35,10 @@ SECCIONES = [
         ],
     },
     {
-        "id": "ventas", "titulo": "Ventas", "menu": "Ventas", "icono": "bi-graph-up-arrow", "color": "verde",
+        "id": "ventas", "titulo": "Ventas", "menu": "Ventas", "icono": "bi-graph-up-arrow", "color": "verde", "pantalla": True,
         "descripcion": "Reportes de venta, desempeño de vendedores y control de precios.",
         "grupos": [
-            {"titulo": "Reportes de ventas", "items": [
+            {"titulo": "Reportes de ventas", "icono": "bi-bar-chart-line", "descripcion": "Del día y del mes, facturas, bodegas, taller y clientes por producto", "items": [
                 ("Resumen de ventas", "/dashboard", "bi-speedometer2", "Mes en curso: ventas, recuperación, cartera e ingresos", "dashboard tablero"),
                 ("Ventas y recibos de caja por día", "/reporte_ventas_dia", "bi-calendar3", "Ventas, IVA y recuperación del día", "diario recibos caja recuperacion cobro"),
                 ("Detalle de facturas", "/detalle_facturas", "bi-receipt", "Cada factura del período: bodega, vendedor, cliente, subtotal, descuento, IVA y total", "facturas listado detalle factura cliente facturador iva descuento"),
@@ -40,12 +47,12 @@ SECCIONES = [
                 ("Clientes por producto", "/ventas_producto_cliente", "bi-person-check", "Quién compró cada producto, en cuántas facturas y en qué meses; existencia actual", "clientes producto marca proveedor suplidor bodega facturas meses estacionalidad existencia"),
                 ("Ventas por bodega", "/ventas_bodega", "bi-shop", "Unidades vendidas por bodega", "sucursal"),
             ]},
-            {"titulo": "Por zona y departamento", "items": [
+            {"titulo": "Por zona y departamento", "icono": "bi-map", "descripcion": "Mapa y comparativos por departamento y vendedor", "items": [
                 ("Ventas por departamento (mapa)", "/ventas_departamento", "bi-map", "Mapa, segmento, familia y subfamilia", "zona geografia"),
                 ("Departamentos por mes", "/reporteZona", "bi-geo-alt-fill", "Comparativo mensual, clientes, productos y vendedor", "zona"),
                 ("Ventas por vendedor y departamento", "/ventas_zonas_mes", "bi-map-fill", "Mapa, meses, vendedor, segmentos, clientes y productos", "zona departamento vendedor segmento"),
             ]},
-            {"titulo": "Vendedores", "items": [
+            {"titulo": "Vendedores", "icono": "bi-people", "descripcion": "Rankings, cierre de mes, mejores clientes y listado para clientes", "items": [
                 ("Totales por vendedor", "/rep_vend_totales", "bi-trophy-fill", "Ranking para compartir con vendedores", "ranking comision"),
                 ("Cierre de mes por vendedor", "/rep_vend_netocreco", "bi-calendar-check", "Crédito y contado del mes, para compartir por WhatsApp", "credito contado cierre mes whatsapp"),
                 ("Ventas por vendedor (detalle)", "/reporte_ventas", "bi-bar-chart-fill", "Detalle por vendedor y mes", ""),
@@ -53,7 +60,7 @@ SECCIONES = [
                 ("Top clientes por marca", "/top_clientes_marca", "bi-person-badge", "Compras por cliente, mes y vendedor", "ranking"),
                 ("Listado de existencias para clientes", "/listado_existencias", "bi-card-checklist", "Por marca, segmento y familia, con aplicación; Excel y PDF", "inventario stock disponible catalogo lista precios cliente"),
             ]},
-            {"titulo": "Control", "items": [
+            {"titulo": "Control", "icono": "bi-clipboard-check", "descripcion": "Precios de comisionistas, ventas perdidas, anulaciones y validación de facturas", "items": [
                 ("Revisión de precios para comisionistas", "/revision_precios_venta", "bi-tags", "¿Se respetó el precio del cliente? Para pagar su comisión", "comision comisionista precio venta descuento factura recibo auditoria"),
                 ("Ventas perdidas", "/ventas_perdidas", "bi-graph-down-arrow", "Registrar y ver oportunidades no concretadas", "faltante"),
                 ("Anulaciones por vendedor", "/anulaciones_vendedor", "bi-file-earmark-x", "Facturas anuladas por vendedor y motivo (NHE, PMF…), por día o mes", "anuladas anulacion nhe pmf existencia mal facturado"),
@@ -65,21 +72,25 @@ SECCIONES = [
         ],
     },
     {
-        "id": "compras", "titulo": "Compras e inventario", "menu": "Compras", "icono": "bi-box-seam", "color": "naranja",
+        "id": "compras", "titulo": "Compras e inventario", "menu": "Compras", "icono": "bi-box-seam", "color": "naranja", "pantalla": True,
         "descripcion": "Qué pedir, revisar lo que ingresa y controlar el inventario y los precios.",
         "grupos": [
-            {"titulo": "Pedidos e ingresos", "items": [
+            {"titulo": "Qué pedir", "icono": "bi-cart-plus", "descripcion": "Sugerido de compras, cuándo pedir, lo que se está agotando y cantidades mínimas", "items": [
                 ("Sugerido de compras", "/sugerido_compras", "bi-cart-plus-fill", "Pedido por marca o proveedor, editable y en Excel", "pedido fob proveedor"),
+                ("Pedido sugerido por tiempo de entrega", "/pedidos_importacion/sugerido", "bi-calendar-check", "Cuándo cotizar, cuándo pedir y cuánto, según el historial del proveedor", "importacion reorden lead time seguridad cuando pedir"),
+                ("Próximos a agotarse", "/productos_agotarse", "bi-hourglass-split", "Cobertura de existencias", "agotado reorden"),
+                ("Cantidades mínimas de compra", "/cantidades_minimas", "bi-boxes", "Mínimo por producto; el sugerido se ajusta a múltiplos", "minimo moq empaque caja lote subir excel"),
+            ]},
+            {"titulo": "Importaciones", "icono": "bi-globe-americas", "descripcion": "Pedidos de importación con sus etapas y los tiempos de cada proveedor", "items": [
                 ("Pedidos de importación", "/pedidos_importacion", "bi-globe-americas", "Registrar pedidos, fechas de cada etapa y tiempos", "importacion orden compra proveedor embarque transito aduana cotizacion factura llegada"),
                 ("Tiempos de importación", "/pedidos_importacion/reportes", "bi-stopwatch", "Promedio por proveedor y transporte, abiertos y atrasados; Excel", "importacion tiempos atraso transito aduana proveedor"),
-                ("Pedido sugerido por tiempo de entrega", "/pedidos_importacion/sugerido", "bi-calendar-check", "Cuándo cotizar, cuándo pedir y cuánto, según el historial del proveedor", "importacion reorden lead time seguridad cuando pedir"),
-                ("Cantidades mínimas de compra", "/cantidades_minimas", "bi-boxes", "Mínimo por producto; el sugerido se ajusta a múltiplos", "minimo moq empaque caja lote subir excel"),
-                ("Próximos a agotarse", "/productos_agotarse", "bi-hourglass-split", "Cobertura de existencias", "agotado reorden"),
+            ]},
+            {"titulo": "Ingresos y proveedores", "icono": "bi-box-arrow-in-down", "descripcion": "Cómo se vende lo que ingresó y el análisis de cada proveedor", "items": [
                 ("Revisión de ingresos", "/revision_ingresos", "bi-clipboard-check", "Existencia antes y después del ingreso y cómo va la venta", "factura ingreso arancel importacion proveedor marca"),
                 ("Seguimiento de ingresos", "/seguimiento_ingresos", "bi-box-arrow-in-down", "Lo que ingresó: cuánto se vendió y a quién", "orden de compra"),
                 ("Análisis de proveedor", "/analisis_proveedor", "bi-truck", "Ingresado, ventas, rotación, tendencia, desde cuándo está lento, qué no recomprar y qué reponer", "proveedor marca fob inventario nhe temporada sin venta ingreso rotacion gmroi tendencia lento reponer recomprar"),
             ]},
-            {"titulo": "Inventario y precios", "items": [
+            {"titulo": "Inventario y precios", "icono": "bi-boxes", "descripcion": "Cierre de mes, existencias por bodega, productos sin movimiento, precios y clasificación", "items": [
                 ("Cierre de mes de inventario", "/cierre_inventario", "bi-archive", "Saldo por bodega de los últimos meses, en C$ y U$", "inventario cierre saldo bodega mensual costo"),
                 ("Existencias y costo por bodega", "/existencias_bodegas", "bi-boxes", "Una o varias bodegas, con total al costo y orden por montos", "inventario valor stock costo monto"),
                 ("Productos sin movimiento", "/productos_sin_movimiento", "bi-moon-stars", "Con existencia y sin ventas en meses", "lento obsoleto"),
@@ -87,22 +98,22 @@ SECCIONES = [
                 ("Top marcas", "/top_marcas", "bi-award-fill", "Marcas más vendidas", "ranking"),
                 ("Clasificación y fichas", "/clase_prod", "bi-tags-fill", "Segmento, familia, equivalencias y ficha incompleta", "catalogo"),
             ]},
-            {"titulo": "Marketing", "items": [
+            {"titulo": "Marketing", "icono": "bi-megaphone", "descripcion": "Inventario lento para promover y el seguimiento de campañas", "items": [
                 ("Poco movimiento y marketing", "/productos_poco_movimiento", "bi-megaphone", "Existencias lentas, precios y estrategia", "promocion descuento liquidacion"),
                 ("Seguimiento de campañas", "/campanas_mkt", "bi-graph-up-arrow", "Ventas de los productos en campaña", "promocion"),
             ]},
         ],
     },
     {
-        "id": "cobranza", "titulo": "Clientes y cobranza", "menu": "Cobranza", "icono": "bi-people-fill", "color": "verde",
+        "id": "cobranza", "titulo": "Clientes y cobranza", "menu": "Cobranza", "icono": "bi-people-fill", "color": "verde", "pantalla": True,
         "descripcion": "Cartera de crédito, recuperación y datos de clientes y zonas.",
         "grupos": [
-            {"titulo": "Cartera y recuperación", "items": [
+            {"titulo": "Cartera y recuperación", "icono": "bi-wallet2", "descripcion": "Análisis de cartera, recibos de caja del día y resumen de ventas y recuperación", "items": [
                 ("Análisis de cartera", "/analisis_cartera", "bi-wallet2", "Crédito vs. recuperación, límites y recomendación", "mora vencido limite credito"),
                 ("Recibos de caja por día", "/reporte_recibos", "bi-list-check", "Recuperación diaria", "cobro pagos"),
                 ("Resumen general", "/resumen", "bi-collection", "Ventas y recuperación", ""),
             ]},
-            {"titulo": "Clientes y zonas", "items": [
+            {"titulo": "Clientes y zonas", "icono": "bi-pin-map", "descripcion": "Datos y zona de cada cliente, listado de zonas y crear una nueva", "items": [
                 ("Clientes", "/clientes", "bi-people", "Datos y zona de cada cliente", ""),
                 ("Zonas", "/zonas", "bi-pin-map-fill", "Listado de zonas", ""),
                 ("Crear zona", "/newzonas", "bi-plus-circle-fill", "Registrar una zona nueva", ""),
@@ -254,7 +265,7 @@ def contexto_menu():
         for grupo in s["grupos"]:
             items = [i for i in grupo["items"] if permitidas is None or mapa.get(i[1]) is None or mapa[i[1]] in permitidas]
             if items:
-                grupos.append({"titulo": grupo["titulo"], "items": [i[:4] for i in items]})
+                grupos.append({**grupo, "slug": slug(grupo["titulo"]), "items": [i[:4] for i in items]})
                 for titulo, url, icono, desc, *extra in items:
                     if url not in vistos:
                         vistos.add(url)
@@ -264,3 +275,25 @@ def contexto_menu():
     orden = {s["id"]: n for n, s in enumerate(SECCIONES)}
     secciones.sort(key=lambda x: orden[x["id"]])   # en el menú se respeta el orden original (Gerencia primero)
     return {"menu_secciones": secciones, "menu_buscar": buscar}
+
+
+def slug(texto):
+    t = "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn").lower()
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+
+
+@menu_bp.route("/area/<id_>")
+def area(id_):
+    """Pantalla de botones de un área: un botón por grupo; con ?grupo=, los botones de sus opciones."""
+    if "usuario" not in session:
+        return redirect(url_for("login.login"))
+    seccion = next((s for s in contexto_menu()["menu_secciones"] if s["id"] == id_), None)
+    if seccion is None:
+        if any(s["id"] == id_ for s in SECCIONES):
+            return render_template("area.html", seccion=None, grupo=None)   # existe pero no tiene pantallas habilitadas
+        abort(404)
+    grupos = seccion["grupos"]
+    grupo = next((gr for gr in grupos if gr["slug"] == request.args.get("grupo")), None)
+    if grupo is None and len(grupos) == 1:
+        grupo = grupos[0]
+    return render_template("area.html", seccion=seccion, grupo=grupo)

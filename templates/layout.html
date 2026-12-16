@@ -24,6 +24,7 @@
 
 {# Área abierta en el menú: la que contiene la pantalla actual (primero las áreas propias, después los atajos de Gerencia) #}
 {% set abierta = namespace(id=None) %}
+{% for s in menu_secciones if s.pantalla and request.path == '/area/' ~ s.id %}{% set abierta.id = s.id %}{% endfor %}
 {% for s in menu_secciones if not s.acceso_rapido %}
   {% if abierta.id is none and request.path in (s['items'] | map(attribute=1) | list) %}{% set abierta.id = s.id %}{% endif %}
 {% endfor %}
@@ -59,11 +60,20 @@
         {% for s in menu_secciones %}
         {% set abrir = s.id == abierta.id %}
         <div class="area">
+          {% if s.pantalla %}
+          {# Área con pantalla de botones: el clic la abre en la pantalla principal (y aquí se despliegan sus opciones) #}
+          <a class="area-btn {{ 'tiene-activo' if abrir }} {{ 'activo' if request.path == '/area/' ~ s.id }}" href="{{ url_for('menu.area', id_=s.id) }}"
+             aria-expanded="{{ 'true' if abrir else 'false' }}" {% if request.path == '/area/' ~ s.id %}aria-current="page"{% endif %}>
+            <span class="ico c-{{ s.color }}" aria-hidden="true"><i class="bi {{ s.icono }}"></i></span>{{ s.titulo }}
+            <i class="bi bi-chevron-right chev" aria-hidden="true"></i>
+          </a>
+          {% else %}
           <button type="button" class="area-btn {{ 'tiene-activo' if abrir }}" data-bs-toggle="collapse" data-bs-target="#area-{{ s.id }}"
                   aria-expanded="{{ 'true' if abrir else 'false' }}" aria-controls="area-{{ s.id }}">
             <span class="ico c-{{ s.color }}" aria-hidden="true"><i class="bi {{ s.icono }}"></i></span>{{ s.titulo }}
             <i class="bi bi-chevron-right chev" aria-hidden="true"></i>
           </button>
+          {% endif %}
           <div class="collapse {{ 'show' if abrir }}" id="area-{{ s.id }}">
             <div class="area-items">
               {% for grupo in s.grupos %}

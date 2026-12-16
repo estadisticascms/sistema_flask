@@ -70,7 +70,7 @@ from router.analisis_proveedor import analisis_proveedor_bp
 from router.validacion_facturas import validacion_facturas_bp
 from router.logistica_ser import logistica_ser_bp
 from router.logistica_combustible import logistica_comb_bp
-from router.menu import contexto_menu
+from router.menu import contexto_menu, menu_bp
 from utils.db import get_connection
 from router.bitacora import bitacora_bp, iniciar_bitacora
 from router.reporte_ventas_dia import ventas_dia_bp
@@ -173,6 +173,7 @@ app.register_blueprint(analisis_proveedor_bp)
 app.register_blueprint(validacion_facturas_bp)
 app.register_blueprint(logistica_ser_bp)
 app.register_blueprint(logistica_comb_bp)
+app.register_blueprint(menu_bp)
 app.context_processor(contexto_menu)  # menú único para inicio y barra superior
 
 # -----------------------------

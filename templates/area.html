@@ -1,0 +1,87 @@
+{% extends "layout.html" %}
+{% block title %}{{ seccion.titulo if seccion else 'Área' }}{% endblock %}
+
+{% block content %}
+{% set color = '#FE6412' if seccion and seccion.color == 'naranja' else ('#52514e' if seccion and seccion.color == 'gris' else '#027266') %}
+<style>
+  .area-pant { --c: {{ color }}; max-width: 1100px; margin: 0 auto; padding: .4rem 1rem 2rem; }
+  .area-pant .migas { font-size: .82rem; color: #74736e; margin-bottom: .6rem; }
+  .area-pant .migas a { color: #027266; text-decoration: none; } .area-pant .migas a:hover { text-decoration: underline; }
+  .area-pant .cabeza { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.2rem; }
+  .area-pant .cabeza .ico { width: 52px; height: 52px; border-radius: 14px; background: var(--c); color: #fff; display: inline-flex;
+                            align-items: center; justify-content: center; font-size: 1.6rem; flex: 0 0 52px; }
+  .area-pant .cabeza h2 { font-size: 1.45rem; margin: 0; color: #1f1f1d; font-weight: 800; }
+  .area-pant .cabeza p { margin: .1rem 0 0; color: #52514e; font-size: .9rem; }
+  .botones { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .9rem; }
+  .boton { display: flex; flex-direction: column; gap: .55rem; padding: 1.1rem 1.1rem 1rem; background: #fff; border: 1px solid #e3e1db;
+           border-radius: 14px; color: #1f1f1d; text-decoration: none; position: relative; min-height: 150px;
+           box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: border-color .12s ease, box-shadow .12s ease, transform .12s ease; }
+  .boton:hover { border-color: var(--c); box-shadow: 0 6px 18px rgba(0,0,0,.08); transform: translateY(-2px); color: #1f1f1d; }
+  .boton:focus-visible { outline: 3px solid #FE6412; outline-offset: 2px; }
+  .boton .ico { width: 46px; height: 46px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+                font-size: 1.35rem; background: color-mix(in srgb, var(--c) 12%, #fff); color: var(--c); }
+  .boton .t { font-weight: 800; font-size: 1.05rem; line-height: 1.2; }
+  .boton .d { font-size: .82rem; color: #52514e; line-height: 1.3; }
+  .boton .n { margin-top: auto; font-size: .75rem; font-weight: 700; color: var(--c); }
+  .boton .flecha { position: absolute; top: 1rem; right: 1rem; color: #b5b3ac; font-size: 1.1rem; }
+  .boton:hover .flecha { color: var(--c); }
+  .boton.grupo { min-height: 170px; border-top: 4px solid var(--c); }
+  .otros-grupos { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+  .otros-grupos a { font-size: .82rem; font-weight: 600; padding: .3rem .8rem; border-radius: 20px; border: 1px solid #d9d7d0; color: #52514e;
+                    text-decoration: none; background: #fff; }
+  .otros-grupos a:hover { border-color: var(--c); color: var(--c); }
+  .otros-grupos a.activo { background: var(--c); border-color: var(--c); color: #fff; }
+  @media (prefers-reduced-motion: reduce) { .boton { transition: none; } .boton:hover { transform: none; } }
+</style>
+
+<div class="area-pant">
+  {% if not seccion %}
+  <div class="text-center text-muted my-5"><i class="bi bi-lock" style="font-size: 2.4rem" aria-hidden="true"></i>
+    <p class="mt-2 fw-semibold">Todavía no tiene pantallas habilitadas en esta área.</p><p class="small">Pida acceso al administrador.</p></div>
+  {% else %}
+  <nav class="migas" aria-label="Ruta">
+    <a href="/">Inicio</a> ›
+    {% if grupo and seccion.grupos|length > 1 %}<a href="{{ url_for('menu.area', id_=seccion.id) }}">{{ seccion.titulo }}</a> › <span aria-current="page">{{ grupo.titulo }}</span>
+    {% else %}<span aria-current="page">{{ seccion.titulo }}</span>{% endif %}
+  </nav>
+
+  <div class="cabeza">
+    <span class="ico" aria-hidden="true"><i class="bi {{ grupo.icono if grupo and grupo.icono else seccion.icono }}"></i></span>
+    <div><h2>{{ grupo.titulo if grupo and seccion.grupos|length > 1 else seccion.titulo }}</h2>
+      <p>{{ (grupo.descripcion if grupo and grupo.descripcion and seccion.grupos|length > 1 else seccion.descripcion) or '' }}</p></div>
+  </div>
+
+  {% if not grupo %}
+  {# Primer nivel: un botón por grupo #}
+  <div class="botones">
+    {% for gr in seccion.grupos %}
+    <a class="boton grupo" href="{{ url_for('menu.area', id_=seccion.id, grupo=gr.slug) }}">
+      <i class="bi bi-chevron-right flecha" aria-hidden="true"></i>
+      <span class="ico" aria-hidden="true"><i class="bi {{ gr.icono or gr['items'][0][2] }}"></i></span>
+      <span class="t">{{ gr.titulo }}</span>
+      {% if gr.descripcion %}<span class="d">{{ gr.descripcion }}</span>{% else %}<span class="d">{{ gr['items']|map(attribute=0)|join(' · ') }}</span>{% endif %}
+      <span class="n">{{ gr['items']|length }} opci{{ 'ones' if gr['items']|length != 1 else 'ón' }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  {# Segundo nivel: las opciones del grupo, con los otros grupos a la mano #}
+  {% if seccion.grupos|length > 1 %}
+  <div class="otros-grupos" role="navigation" aria-label="Grupos de {{ seccion.titulo }}">
+    {% for gr in seccion.grupos %}<a class="{{ 'activo' if gr.slug == grupo.slug }}" href="{{ url_for('menu.area', id_=seccion.id, grupo=gr.slug) }}"
+      {% if gr.slug == grupo.slug %}aria-current="page"{% endif %}>{{ gr.titulo }}</a>{% endfor %}
+  </div>{% endif %}
+  <div class="botones">
+    {% for titulo, url, icono, desc in grupo['items'] %}
+    <a class="boton" href="{{ url }}">
+      <i class="bi bi-arrow-up-right flecha" aria-hidden="true"></i>
+      <span class="ico" aria-hidden="true"><i class="bi {{ icono }}"></i></span>
+      <span class="t">{{ titulo }}</span>
+      <span class="d">{{ desc }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

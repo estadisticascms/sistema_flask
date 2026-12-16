@@ -84,3 +84,8 @@ body.app { padding: 0 !important; margin: 0; }
 
 @media (prefers-reduced-motion: reduce) { .menu-nav .area-btn .chev { transition: none; } }
 @media print { .menu-lateral, .barra-movil, .abrir-menu { display: none !important; } .principal { padding-left: 0 !important; } }
+
+/* Área con pantalla de botones (enlace en vez de botón desplegable) */
+.menu-nav a.area-btn { text-decoration: none; }
+.menu-nav a.area-btn.activo { background: #027266; color: #fff; }
+.menu-nav a.area-btn.activo .ico { background: rgba(255,255,255,.18); color: #fff; }
