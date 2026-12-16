@@ -1,0 +1,143 @@
+{% extends "layout.html" %}
+{% block title %}{{ d.cliente }} · Clientes A, B y C{% endblock %}
+{% macro n(v, d=0) %}{{ ("{:,.%df}" % d).format(v) }}{% endmacro %}
+{% block content %}
+<style>
+  .clase { display: inline-block; min-width: 30px; text-align: center; font-weight: 700; border-radius: 6px; padding: 2px 8px; color: #fff; }
+  .clase.A { background: #027266; } .clase.B { background: #FE6412; color: #2b1606; } .clase.C { background: #8a8984; }
+  .tabla-d { width: 100%; margin: 0; }
+  .tabla-d td, .tabla-d th { font-size: .8rem; white-space: nowrap; text-align: left; vertical-align: middle; }
+  .tabla-d td.num, .tabla-d th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tabla-d thead { background: #f8f9fa; }
+  .tabla-d thead th { position: sticky; top: 0; z-index: 1; }
+  .barra { display: inline-block; height: 8px; border-radius: 0 4px 4px 0; background: #027266; vertical-align: middle; }
+  .kpi { line-height: 1.15; } .kpi small { color: #6b6a66; display: block; font-size: .72rem; }
+  .kpi b { font-size: 1.1rem; color: #027266; }
+  .meses { display: flex; align-items: flex-end; gap: 4px; height: 130px; padding-top: 18px; }
+  .meses .col-mes { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+  .meses .bar { width: 100%; max-width: 34px; background: #027266; border-radius: 4px 4px 0 0; min-height: 0; }
+  .meses .col-mes:hover .bar { background: #01564d; }
+  .meses .et { font-size: .68rem; color: #6b6a66; margin-top: 3px; white-space: nowrap; }
+  .meses .val { font-size: .66rem; color: #3d3c39; white-space: nowrap; margin-bottom: 2px; }
+  .tarde { color: #b42318; font-weight: 600; }
+  .caja-scroll { max-height: 420px; overflow-y: auto; }
+  .chip-cred { font-size: .7rem; border-radius: 8px; padding: 0 6px; color: #fff; }
+  .chip-cred.cr { background: #027266; } .chip-cred.co { background: #FE6412; color: #2b1606; }
+</style>
+<div class="container-fluid mt-3 mb-4" style="max-width: 1400px">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+    <div>
+      <a class="small text-decoration-none" href="{{ url_for('ventas_producto_cliente.reporte') }}?{{ (params + [('generar', '1')])|urlencode }}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a la lista de clientes A, B y C</a>
+      <h5 class="mb-0 mt-1 d-flex align-items-center gap-2">
+        {% if c %}<span class="clase {{ c.clase }}" title="{{ clases[c.clase] }}">{{ c.clase }}</span>{% endif %}
+        {{ d.cliente }}{% if d.codigo %} <span class="text-muted fs-6 fw-normal">· código {{ d.codigo }}</span>{% endif %}</h5>
+      <div class="small text-muted">{{ filtros_txt }}{% if d.vendedor %} · Vendedor de su última compra: {{ d.vendedor }}{% endif %}</div>
+      {% if c and c.motivo %}<div class="small mt-1" style="color:#9a3412"><i class="bi bi-arrow-down-circle" aria-hidden="true"></i> {{ c.motivo }} (más de {{ dias_tarde }} días después del plazo)</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="card card-body py-2 shadow-sm mb-3">
+    <div class="d-flex flex-wrap gap-4">
+      {% if c %}<div class="kpi"><small>Parte de la venta</small><b>{{ n(c.pct, 2) }}%</b><small>acumulado {{ n(c.pct_acum, 1) }}% de {{ n(n_clientes) }} clientes</small></div>{% endif %}
+      <div class="kpi"><small>Venta C$ (sin IVA)</small><b>{{ n(d.venta, 2) }}</b><small>{{ n(d.unidades) }} unidades</small></div>
+      <div class="kpi"><small>Facturas</small><b>{{ n(d.facturas|length) }}</b><small>{{ n(d.productos|length) }} productos distintos</small></div>
+      <div class="kpi"><small>A crédito</small><b>{{ n(d.pct_credito) }}%</b><small>C$ {{ n(d.credito, 2) }}</small></div>
+      <div class="kpi"><small>Marca que más compra</small><b>{{ d.marcas[0].marca if d.marcas else '—' }}</b><small>{% if d.marcas %}{{ n(d.marcas[0].pct) }}% de su compra · {{ d.marcas|length }} marca(s){% endif %}</small></div>
+      {% if d.credito > 0 or d.pagos %}
+      <div class="kpi"><small>Plazo</small><b>{{ d.plazo }} días</b><small>{{ d.terminos or ('más usado en sus facturas' if d.plazo_estimado else '') }}</small></div>
+      {% set rp = d.resumen_pagos %}
+      <div class="kpi"><small>Días promedio de pago</small><b class="{{ 'tarde' if rp and rp.dias > d.plazo + dias_tarde }}">{{ n(rp.dias) if rp else '—' }}</b>
+        <small>{{ (n(rp.pct_a_tiempo) ~ '% pagado a tiempo') if rp else 'sin pagos registrados' }}</small></div>
+      <div class="kpi"><small>Pagado desde {{ f.desde.strftime('%d/%m/%Y') }}</small><b>{{ ('C$ ' ~ n(rp.monto, 2)) if rp else '—' }}</b>
+        <small>{% if rp %}{{ rp.abonos }} abono(s) · último {{ rp.ultimo.strftime('%d/%m/%Y') if rp.ultimo else '' }}{% endif %}</small></div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-5">
+      <div class="card shadow-sm mb-3"><div class="card-header bg-white fw-semibold small"><i class="bi bi-tags" aria-hidden="true"></i> Marcas que compra</div>
+        <div class="caja-scroll"><table class="table table-sm table-hover mb-0 tabla-d">
+          <thead class="table-light"><tr><th>Marca</th><th class="num">Venta C$</th><th style="width: 35%">% de su compra</th><th class="num">Prod.</th><th class="num">Facturas</th></tr></thead>
+          <tbody>{% set mx = d.marcas[0].venta if d.marcas else 0 %}
+            {% for m in d.marcas %}
+            <tr><td class="{{ 'fw-semibold' if loop.first }}">{{ m.marca }}</td><td class="num">{{ n(m.venta, 2) }}</td>
+              <td><span class="barra" style="width: {{ (m.venta / mx * 70) if mx > 0 and m.venta > 0 else 0 }}%"></span> <small>{{ n(m.pct, 1) }}%</small></td>
+              <td class="num">{{ m.n_productos }}</td><td class="num">{{ m.n_facturas }}</td></tr>
+            {% endfor %}
+          </tbody></table></div></div>
+
+      <div class="card shadow-sm mb-3"><div class="card-header bg-white fw-semibold small"><i class="bi bi-calendar3" aria-hidden="true"></i> Venta por mes (C$)</div>
+        <div class="card-body py-2">
+          <div class="meses" role="img" aria-label="Venta por mes">
+            {% for m in d.meses %}
+            <div class="col-mes" title="{{ m.mes }}: C$ {{ n(m.venta, 2) }} · {{ m.facturas }} factura(s)">
+              <span class="val">{{ (n(m.venta / 1000, 0) ~ 'k') if m.venta >= 1000 else (n(m.venta) if m.venta else '') }}</span>
+              <div class="bar" style="height: {{ (m.venta / max_mes * 100) if max_mes > 0 and m.venta > 0 else 0 }}%"></div>
+              <span class="et">{{ m.mes }}</span></div>
+            {% endfor %}
+          </div>
+        </div></div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="card shadow-sm mb-3"><div class="card-header bg-white fw-semibold small d-flex justify-content-between">
+          <span><i class="bi bi-cash-coin" aria-hidden="true"></i> Pagos registrados (recuperación) desde {{ f.desde.strftime('%d/%m/%Y') }}</span>
+          {% if ultimo_pago %}<span class="text-muted fw-normal">cargados hasta el {{ ultimo_pago.strftime('%d/%m/%Y') }}</span>{% endif %}</div>
+        {% if d.pagos %}
+        <div class="caja-scroll"><table class="table table-sm table-hover mb-0 tabla-d">
+          <thead class="table-light"><tr><th>Fecha de pago</th><th>Recibo</th><th>Factura</th><th>Fecha factura</th>
+            <th class="num" title="Días desde la factura hasta el pago">Días</th><th class="num">Monto C$</th></tr></thead>
+          <tbody>
+            {% for p in d.pagos %}
+            <tr><td>{{ p.fecha_pago.strftime('%d/%m/%Y') if p.fecha_pago else '' }}</td><td>{{ p.recibo or '' }}</td><td>{{ p.factura or '' }}</td>
+              <td>{{ p.fecha_factura.strftime('%d/%m/%Y') if p.fecha_factura else '' }}</td>
+              <td class="num {{ 'tarde' if p.tarde }}" title="{{ 'Después del plazo de ' ~ d.plazo ~ ' días + ' ~ gracia if p.tarde else 'A tiempo' }}">{{ p.dias }}</td>
+              <td class="num">{{ n(p.monto, 2) }}</td></tr>
+            {% endfor %}
+          </tbody></table></div>
+        {% else %}<div class="card-body small text-muted">{{ 'No tiene pagos registrados en ese período.' if d.credito > 0 else 'Compra de contado: no tiene pagos de crédito.' }}</div>{% endif %}
+      </div>
+
+      <div class="card shadow-sm mb-3"><div class="card-header bg-white fw-semibold small"><i class="bi bi-receipt" aria-hidden="true"></i> Facturas ({{ d.facturas|length }})</div>
+        <div class="caja-scroll"><table class="table table-sm table-hover mb-0 tabla-d">
+          <thead class="table-light"><tr><th>Fecha</th><th>Factura</th><th>Tipo</th><th>Condición</th><th>Vendedor</th><th class="num">Líneas</th><th class="num">Venta C$</th></tr></thead>
+          <tbody>
+            {% for x in d.facturas %}
+            <tr><td>{{ x.fecha.strftime('%d/%m/%Y') }}</td><td>{{ x.numero or '' }}</td><td class="text-muted">{{ x.tipo or '' }}</td>
+              <td>{% if x.credito %}<span class="chip-cred cr">Crédito{{ ' ' ~ x.plazo ~ ' d' if x.plazo }}</span>{% else %}<span class="chip-cred co">Contado</span>{% endif %}</td>
+              <td>{{ x.vendedor }}</td><td class="num">{{ x.lineas }}</td><td class="num">{{ n(x.venta, 2) }}</td></tr>
+            {% endfor %}
+          </tbody></table></div></div>
+    </div>
+  </div>
+
+  <div class="card shadow-sm"><div class="card-header bg-white fw-semibold small d-flex flex-wrap gap-2 align-items-center">
+      <span><i class="bi bi-box-seam" aria-hidden="true"></i> Productos que compró ({{ d.productos|length }})</span>
+      <input type="search" id="buscar-prod" class="form-control form-control-sm ms-auto" style="max-width: 240px" placeholder="Buscar producto o marca…" aria-label="Buscar producto o marca"></div>
+    <div class="caja-scroll" style="max-height: 520px"><table class="table table-sm table-hover mb-0 tabla-d" id="tabla-prod">
+      <thead class="table-light"><tr><th>Código</th><th>Nº parte</th><th>Descripción</th><th>Marca</th><th class="num">Unidades</th><th class="num">Venta C$</th>
+        <th class="num">% de su compra</th><th class="num">Facturas</th><th>Última compra</th></tr></thead>
+      <tbody>
+        {% for p in d.productos %}
+        <tr data-texto="{{ (p.codigo ~ ' ' ~ p.parte ~ ' ' ~ p.nombre ~ ' ' ~ p.marca)|lower }}">
+          <td>{{ p.codigo }}</td><td>{{ p.parte }}</td><td class="text-truncate" style="max-width: 340px" title="{{ p.nombre }}">{{ p.nombre }}</td><td>{{ p.marca }}</td>
+          <td class="num">{{ n(p.unidades) }}</td><td class="num fw-semibold">{{ n(p.venta, 2) }}</td><td class="num">{{ n(p.pct, 1) }}%</td>
+          <td class="num">{{ p.n_facturas }}</td><td>{{ p.ultima.strftime('%d/%m/%Y') }}</td></tr>
+        {% endfor %}
+      </tbody></table></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const buscar = document.getElementById('buscar-prod');
+  const filas = [...document.querySelectorAll('#tabla-prod tbody tr')];
+  buscar?.addEventListener('input', () => {
+    const q = buscar.value.trim().toLowerCase();
+    filas.forEach(tr => tr.classList.toggle('d-none', !!q && !tr.dataset.texto.includes(q)));
+  });
+})();
+</script>
+{% endblock %}
