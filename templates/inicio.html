@@ -10,28 +10,53 @@
   .saludo h2 { font-size: 1.3rem; margin: 0; color: var(--color-secundario, #027266); }
   .saludo .ayuda { font-size: .8rem; color: #74736e; }
   .saludo kbd { background: #f1f0ec; color: #1f1f1d; border: 1px solid #d9d7d0; font-size: .7rem; }
+  /* Botones de las áreas (los mismos del menú lateral; cada persona ve las suyas) */
+  .areas-inicio { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .6rem; margin-bottom: 1.1rem; }
+  .areas-inicio a { display: flex; align-items: center; gap: .7rem; padding: .75rem .85rem; background: #fff; border: 1px solid #e3e1db;
+                    border-left: 4px solid var(--c); border-radius: 12px; color: #1f1f1d; text-decoration: none;
+                    transition: box-shadow .12s ease, transform .12s ease, border-color .12s ease; }
+  .areas-inicio a:hover { box-shadow: 0 5px 14px rgba(0,0,0,.08); transform: translateY(-1px); border-color: var(--c); color: #1f1f1d; }
+  .areas-inicio a:focus-visible { outline: 3px solid #FE6412; outline-offset: 2px; }
+  .areas-inicio .ico { width: 40px; height: 40px; border-radius: 10px; flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center;
+                       font-size: 1.2rem; background: color-mix(in srgb, var(--c) 13%, #fff); color: var(--c); }
+  .areas-inicio .t { font-weight: 800; font-size: .92rem; line-height: 1.15; }
+  .areas-inicio .n { font-size: .72rem; color: #74736e; }
+  @media (prefers-reduced-motion: reduce) { .areas-inicio a { transition: none; } .areas-inicio a:hover { transform: none; } }
   .inicio-vacio { max-width: 620px; margin: 3rem auto; text-align: center; color: #52514e; }
   .inicio-vacio .bi { font-size: 2.6rem; color: var(--color-principal, #FE6412); }
 </style>
 
 <div class="saludo">
   <h2>Bienvenido, {{ session["usuario"] }}</h2>
-  <span class="ayuda"><i class="bi bi-layout-sidebar" aria-hidden="true"></i> Todas las pantallas están en el menú de la izquierda · busque una con <kbd>Ctrl</kbd> + <kbd>K</kbd></span>
+  <span class="ayuda"><i class="bi bi-grid" aria-hidden="true"></i> Escoja un área, o busque una pantalla con <kbd>Ctrl</kbd> + <kbd>K</kbd></span>
 </div>
+
+{% set areas = menu_secciones|selectattr('pantalla')|list %}
+{% if areas %}
+<nav class="areas-inicio" aria-label="Áreas del sistema">
+  {% for s in areas %}
+  <a href="{{ url_for('menu.area', id_=s.id) }}" style="--c: {{ '#FE6412' if s.color == 'naranja' else ('#52514e' if s.color == 'gris' else '#027266') }}">
+    <span class="ico" aria-hidden="true"><i class="bi {{ s.icono }}"></i></span>
+    <span><span class="t d-block">{{ s.titulo }}</span>
+      <span class="n">{{ s['items']|length }} opci{{ 'ones' if s['items']|length != 1 else 'ón' }}</span></span>
+  </a>
+  {% endfor %}
+</nav>
+{% endif %}
 
 {% if ve_resumen %}
   {% set titulo_resumen = "Resumen de los últimos tres meses" if not request.args.get('fecha_inicio') else "Resumen del período" %}
   {% set accion_resumen = "/" %}
   {% set enlace_resumen = url_for('resumen.resumen_dashboard', fecha_inicio=fecha_inicio, fecha_fin=fecha_fin) %}
   {% include "_resumen_tablero.html" %}
-{% else %}
+{% elif error_resumen or not areas %}
   <div class="inicio-vacio">
     <i class="bi bi-layout-sidebar-inset" aria-hidden="true"></i>
     {% if error_resumen %}
       <p class="mt-2 mb-1 fw-semibold">No se pudo cargar el resumen en este momento.</p>
       <p class="small">Intente de nuevo en unos minutos; mientras tanto puede abrir cualquier pantalla desde el menú.</p>
     {% elif menu_secciones %}
-      <p class="mt-2 mb-1 fw-semibold">Elija una pantalla en el menú de la izquierda.</p>
+      <p class="mt-2 mb-1 fw-semibold">Elija un área arriba o una pantalla en el menú de la izquierda.</p>
       <p class="small">Las pantallas están ordenadas por área ({{ menu_secciones|map(attribute='titulo')|join(', ') }}). En el celular, el menú se abre con el botón <i class="bi bi-list" aria-hidden="true"></i>.</p>
     {% else %}
       <p class="mt-2 mb-1 fw-semibold">Todavía no tiene pantallas habilitadas.</p>
