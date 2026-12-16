@@ -4,7 +4,7 @@
 {% block content %}
 {% set color = '#FE6412' if seccion and seccion.color == 'naranja' else ('#52514e' if seccion and seccion.color == 'gris' else '#027266') %}
 <style>
-  .area-pant { --c: {{ color }}; max-width: 1100px; margin: 0 auto; padding: .4rem 1rem 2rem; }
+  .area-pant { --c: {{ color }}; --ct: {{ '#1f1f1d' if color == '#FE6412' else '#fff' }}; max-width: 1100px; margin: 0 auto; padding: .4rem 1rem 2rem; }
   .area-pant .migas { font-size: .82rem; color: #74736e; margin-bottom: .6rem; }
   .area-pant .migas a { color: #027266; text-decoration: none; } .area-pant .migas a:hover { text-decoration: underline; }
   .area-pant .cabeza { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.2rem; }
@@ -26,11 +26,15 @@
   .boton .flecha { position: absolute; top: 1rem; right: 1rem; color: #b5b3ac; font-size: 1.1rem; }
   .boton:hover .flecha { color: var(--c); }
   .boton.grupo { min-height: 170px; border-top: 4px solid var(--c); }
+  .boton .paso { position: absolute; top: .75rem; left: .75rem; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: #1f1f1d;
+                 font-size: .78rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #fff; }
+  .boton.con-paso .ico { margin-left: .9rem; }
+  .nota-orden { font-size: .85rem; color: #52514e; margin: -.4rem 0 .8rem; }
   .otros-grupos { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
   .otros-grupos a { font-size: .82rem; font-weight: 600; padding: .3rem .8rem; border-radius: 20px; border: 1px solid #d9d7d0; color: #52514e;
                     text-decoration: none; background: #fff; }
   .otros-grupos a:hover { border-color: var(--c); color: var(--c); }
-  .otros-grupos a.activo { background: var(--c); border-color: var(--c); color: #fff; }
+  .otros-grupos a.activo { background: var(--c); border-color: var(--c); color: var(--ct); }
   @media (prefers-reduced-motion: reduce) { .boton { transition: none; } .boton:hover { transform: none; } }
 </style>
 
@@ -71,9 +75,11 @@
     {% for gr in seccion.grupos %}<a class="{{ 'activo' if gr.slug == grupo.slug }}" href="{{ url_for('menu.area', id_=seccion.id, grupo=gr.slug) }}"
       {% if gr.slug == grupo.slug %}aria-current="page"{% endif %}>{{ gr.titulo }}</a>{% endfor %}
   </div>{% endif %}
+  {% if grupo.orden %}<p class="nota-orden"><i class="bi bi-list-ol" aria-hidden="true"></i> De preferencia cárguelos en este orden.</p>{% endif %}
   <div class="botones">
     {% for titulo, url, icono, desc in grupo['items'] %}
-    <a class="boton" href="{{ url }}">
+    <a class="boton {{ 'con-paso' if grupo.orden }}" href="{{ url }}">
+      {% if grupo.orden %}<span class="paso" aria-label="Paso {{ loop.index }}">{{ loop.index }}</span>{% endif %}
       <i class="bi bi-arrow-up-right flecha" aria-hidden="true"></i>
       <span class="ico" aria-hidden="true"><i class="bi {{ icono }}"></i></span>
       <span class="t">{{ titulo }}</span>

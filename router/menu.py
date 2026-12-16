@@ -121,24 +121,25 @@ SECCIONES = [
         ],
     },
     {
-        "id": "finanzas", "titulo": "Finanzas", "menu": "Finanzas", "icono": "bi-bank", "color": "verde",
+        "id": "finanzas", "titulo": "Finanzas", "menu": "Finanzas", "icono": "bi-bank", "color": "verde", "pantalla": True,
         "descripcion": "Emisión e impresión de cheques con su partida contable.",
         "grupos": [
-            {"titulo": "Cheques", "items": [
+            {"titulo": "Cheques", "icono": "bi-journal-check", "descripcion": "Emitir un cheque nuevo, buscar, imprimir y anular", "items": [
                 ("Cheques", "/cheques", "bi-journal-check", "Buscar, imprimir y anular cheques", "pago banco"),
                 ("Nuevo cheque", "/cheques/nuevo", "bi-plus-circle", "Emitir un cheque con su partida", "pago"),
             ]},
-            {"titulo": "Configuración", "items": [
+            {"titulo": "Configuración", "icono": "bi-gear", "descripcion": "Bancos, consecutivos de cheque, ajuste de impresión y cuentas contables", "items": [
                 ("Bancos y consecutivos", "/cheques/bancos", "bi-bank", "Cuentas, números de cheque y ajuste de impresión", ""),
                 ("Cuentas contables", "/cheques/cuentas", "bi-diagram-3", "Catálogo para la partida del cheque", "contabilidad"),
             ]},
         ],
     },
     {
-        "id": "cargas", "titulo": "Carga diaria de datos", "menu": "Cargas", "icono": "bi-cloud-arrow-up-fill", "color": "naranja",
-        "descripcion": "Suba los reportes del sistema, de preferencia en este orden.", "pasos": True,
+        "id": "cargas", "titulo": "Carga diaria de datos", "menu": "Cargas", "icono": "bi-cloud-arrow-up-fill", "color": "naranja", "pantalla": True,
+        "descripcion": "Suba los reportes del sistema, de preferencia en este orden.",
         "grupos": [
-            {"titulo": "Cada día", "items": [
+            # "orden": en la pantalla de botones se numeran (el orden en que conviene cargarlos)
+            {"titulo": "Cada día", "icono": "bi-calendar-check", "orden": True, "descripcion": "Ventas, productos, inventario, recibos, recuperación, taller, devoluciones y anuladas, en este orden", "items": [
                 ("Ventas del día", "/cargar_ventas", "bi-cash-coin", "Facturas de crédito y contado", "subir excel"),
                 ("Ventas por producto", "/cargar_ventas_producto", "bi-cart-check-fill", "Detalle de productos vendidos", "subir excel"),
                 ("Transacciones de inventario", "/cargar_inventario", "bi-arrow-left-right", "Entradas, salidas y ajustes", "subir excel"),
@@ -148,13 +149,13 @@ SECCIONES = [
                 ("Devoluciones", "/devoluciones", "bi-arrow-return-left", "Devoluciones de clientes", "subir excel"),
                 ("Facturas anuladas (sistema)", "/cargar_anuladas_sistema", "bi-file-earmark-x", "Reporte de anuladas del sistema, para Anulaciones por vendedor", "subir excel csv anuladas"),
             ]},
-            {"titulo": "Cuando cambian", "items": [
+            {"titulo": "Cuando cambian", "icono": "bi-arrow-repeat", "descripcion": "Cierre de mes, existencias, catálogo de productos y clientes", "items": [
                 ("Cierre de mes de inventario", "/cargar_cierre_inventario", "bi-archive", "Análisis de Inventario al fin de mes", "subir excel cierre"),
                 ("Existencias por bodega", "/cargar_existencias", "bi-boxes", "Reemplaza la existencia actual", "subir excel"),
                 ("Catálogo de productos", "/cargar_catalogo", "bi-journal-bookmark-fill", "Existencias, costos y precios", "subir excel"),
                 ("Clientes", "/cargar_clientes", "bi-person-vcard", "Actualiza la lista de clientes", "subir excel"),
             ]},
-            {"titulo": "Correcciones", "items": [
+            {"titulo": "Correcciones", "icono": "bi-eraser", "descripcion": "Anular una factura ya cargada o borrar un día o un mes para volver a cargarlo", "items": [
                 ("Anular facturas", "/anular_facturas", "bi-x-octagon", "Quitar de los reportes una factura ya cargada", "anulada anular borrar corregir restaurar"),
                 ("Borrar datos por fecha", "/borrar_datos", "bi-eraser", "Borrar un día o un mes de ventas, transacciones, recibos, recuperación o anuladas para volver a cargarlo", "borrar eliminar recargar cuadrar corregir mes dia"),
             ]},
@@ -165,39 +166,39 @@ SECCIONES = [
         # El id sigue siendo "entregas" para no tocar permisos ni enlaces.
         # Entregas: cada opción la ven solo los usuarios con el rol que la usa: al guardar los
         # roles en «Usuarios y roles» se habilitan sus pantallas, y cada pantalla vuelve a validar el rol en el servidor.
-        "id": "entregas", "titulo": "Logística", "menu": "Logística", "icono": "bi-truck", "color": "naranja",
-        "descripcion": "Entregas: seguimiento de cada orden desde que el vendedor la envía hasta que se entrega.",
+        "id": "entregas", "titulo": "Logística", "menu": "Logística", "icono": "bi-truck", "color": "naranja", "pantalla": True,
+        "descripcion": "Entregas de cada orden (del vendedor a la entrega), envíos por SER y combustible de los mensajeros.",
         "grupos": [
-            {"titulo": "Vendedor", "items": [
+            {"titulo": "Vendedor", "icono": "bi-person-badge", "descripcion": "Subir la orden del cliente y ver cómo van mis envíos", "items": [
                 ("Subir orden", "/entregas/subir_orden", "bi-file-earmark-arrow-up", "PDF de la orden → vista previa → transporte y hora → enviar", "entregas pedido orden pdf envio"),
                 ("Mis envíos", "/entregas/mis_envios", "bi-send-check", "Estado de mis envíos, faltantes por decidir y listos para facturar", "entregas faltantes facturar"),
             ]},
-            {"titulo": "Bodega", "items": [
+            {"titulo": "Bodega", "icono": "bi-box-seam", "descripcion": "Preparar las líneas de mi bodega y los traslados entre bodegas", "items": [
                 ("Mi bodega", "/entregas/bodega", "bi-box-seam", "Líneas de mi bodega: existencias y preparación", "entregas bodeguero existencia preparar"),
                 ("Bodegas con traslado", "/entregas/coordinador", "bi-arrow-left-right", "Existencias de bodegas con traslado; traslados por aplicar, en camino y por recibir", "entregas coordinador traslado"),
             ]},
-            {"titulo": "Paquetería", "items": [
+            {"titulo": "Paquetería", "icono": "bi-kanban", "descripcion": "Seguimiento de las órdenes, retiro y empaque, y rutas del día", "items": [
                 ("Seguimiento de órdenes", "/entregas/seguimiento", "bi-kanban", "Tablero de todas las órdenes abiertas y la preparación por bodega", "entregas paqueteria tablero"),
                 ("Bodegas que aplican traslado", "/entregas/bodegas_traslado", "bi-signpost-split", "Qué bodegas requieren traslado y hacia qué bodega", "entregas traslado bodega"),
                 ("Retiro y empaque", "/entregas/empaque", "bi-box2-heart", "Retiro por bodega, bultos, peso y etiqueta", "entregas etiqueta bultos"),
                 ("Rutas", "/entregas/rutas", "bi-signpost-2", "Armar las rutas del día y asignarlas al mensajero", "entregas ruta mensajero"),
             ]},
-            {"titulo": "Mensajero", "items": [
+            {"titulo": "Mensajero", "icono": "bi-geo-alt", "descripcion": "Mis paradas del día y el registro de cada entrega con fotos", "items": [
                 ("Mis rutas", "/entregas/mis_rutas", "bi-geo-alt", "Paradas del día, «Salí» y registro de la entrega con fotos", "entregas mensajero parada foto"),
             ]},
-            {"titulo": "Envíos SER", "items": [
+            {"titulo": "Envíos SER", "icono": "bi-box2", "descripcion": "Registro y formato de envíos, directorio de clientes, tarifas y costo por vendedor", "items": [
                 ("Registro de envíos SER", "/logistica/ser", "bi-box-seam", "Envíos del día a SER, costo por tarifa y formato para entregar los bultos", "ser encomiendas paqueteria formato bultos destino tarifa"),
                 ("Directorio de clientes", "/logistica/clientes", "bi-person-lines-fill", "Direcciones y teléfonos corregidos por mensajería (varias tiendas por cliente)", "mensajeria clientes direccion telefono destino"),
                 ("Tarifas SER", "/logistica/ser/tarifas", "bi-cash-coin", "C$ por bulto según destino y tipo de paquete", "ser tarifas precio envio destino"),
                 ("Costo SER por vendedor", "/logistica/ser/reporte", "bi-graph-up-arrow", "Lo facturado contra lo que costó enviarlo por SER, por vendedor", "ser costo envio vendedor facturado flete"),
             ]},
-            {"titulo": "Combustible", "items": [
+            {"titulo": "Combustible", "icono": "bi-fuel-pump", "descripcion": "Órdenes de combustible, gestiones del día, vehículos e informe", "items": [
                 ("Órdenes de combustible", "/logistica/combustible", "bi-fuel-pump", "Cada orden del talonario de la gasolinera con el vehículo, el mensajero y el km", "combustible gasolina orden talonario vehiculo km"),
                 ("Gestiones del día", "/logistica/combustible/recorridos", "bi-signpost-split", "A dónde anduvo cada mensajero: clientes, SER, banco, aduana, compras", "mensajero gestiones banco aduana cheques compras recorrido"),
                 ("Vehículos", "/logistica/combustible/vehiculos", "bi-truck", "Motos y vehículos con su mensajero asignado y si funciona el odómetro", "vehiculos moto placa odometro mensajero"),
                 ("Informe de combustible", "/logistica/combustible/reporte", "bi-bar-chart-line", "Gasto, km por litro y costo por km de cada vehículo; costo por área y por gestión", "combustible informe rendimiento costo km area"),
             ]},
-            {"titulo": "Administración del módulo", "items": [
+            {"titulo": "Administración del módulo", "icono": "bi-sliders", "descripcion": "Catálogos, usuarios y roles de Entregas, tablero y reportes", "items": [
                 ("Catálogos y configuración", "/entregas/catalogos", "bi-sliders", "Bodegas, transportistas, horarios y tiempos de la alerta", "entregas transportistas horarios configuracion"),
                 ("Usuarios y roles", "/entregas/usuarios", "bi-people", "Roles de cada usuario en Entregas y la bodega del bodeguero", "entregas roles permisos bodeguero"),
                 ("Tablero y reportes", "/entregas/reportes", "bi-bar-chart-line", "Tiempos por etapa, entregas a tiempo, faltantes y fletes", "entregas reportes"),
@@ -205,10 +206,10 @@ SECCIONES = [
         ],
     },
     {
-        "id": "admin", "titulo": "Administración", "menu": "Admin", "icono": "bi-shield-lock-fill", "color": "gris",
-        "descripcion": "Usuarios del sistema y permisos por pantalla.",
+        "id": "admin", "titulo": "Administración", "menu": "Admin", "icono": "bi-shield-lock-fill", "color": "gris", "pantalla": True,
+        "descripcion": "Usuarios del sistema, permisos por pantalla y bitácora de accesos.",
         "grupos": [
-            {"titulo": "Usuarios", "items": [
+            {"titulo": "Usuarios", "icono": "bi-person-gear", "descripcion": "Crear usuarios, darles permisos y ver quién entró", "items": [
                 ("Usuarios", "/usuarios", "bi-person-gear", "Crear y editar usuarios", "contraseña clave"),
                 ("Accesos", "/accesos", "bi-shield-check", "Permisos de cada usuario", "permisos"),
                 ("Bitácora de accesos", "/bitacora_accesos", "bi-clock-history", "Quién entró, qué módulo usó, fecha y hora", "auditoria log historial ingresos usuarios"),
