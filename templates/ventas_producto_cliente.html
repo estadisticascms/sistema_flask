@@ -30,6 +30,20 @@
   .bodegas { margin: .35rem 0 0 1.6rem; color: #6b6a66; }
   .bod { display: inline-block; border: 1px solid #dee2e6; border-radius: 10px; padding: 0 7px; margin: 1px 2px; background: #fff; color: #52514e; }
   .bod.filtrada { border-color: #FE6412; color: #9a3412; background: #fff1e8; }
+  .clase { display: inline-block; min-width: 26px; text-align: center; font-weight: 700; border-radius: 6px; padding: 1px 6px; color: #fff; }
+  .clase.A { background: #027266; } .clase.B { background: #FE6412; color: #2b1606; } .clase.C { background: #8a8984; }
+  .kpi-clase { border-left: 5px solid #8a8984; cursor: pointer; }
+  .kpi-clase.A { border-left-color: #027266; } .kpi-clase.B { border-left-color: #FE6412; }
+  .kpi-clase.activo { box-shadow: 0 0 0 2px #027266 inset; }
+  .tabla-abc { width: 100%; margin: 0; }
+  .tabla-abc td, .tabla-abc th { font-size: .78rem; white-space: nowrap; text-align: left; vertical-align: middle; }
+  .tabla-abc td.num, .tabla-abc th.num { text-align: right; }
+  .barra-cred { display: inline-block; width: 54px; height: 8px; border-radius: 4px; background: #FE6412; vertical-align: middle; overflow: hidden; margin-right: 4px; }
+  .barra-cred > span { display: block; height: 100%; background: #027266; }
+  .marca-top { font-weight: 600; } .marca-otra { color: #6b6a66; font-size: .72rem; }
+  .tabla-abc td.otras { white-space: normal; min-width: 150px; max-width: 190px; line-height: 1.15; }
+  .motivo { color: #9a3412; font-size: .72rem; display: block; }
+  .tarde { color: #b42318; font-weight: 600; }
 </style>
 <div class="container-fluid mt-3 mb-4" style="max-width: 1500px">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -44,6 +58,8 @@
   <form method="get" class="card card-body py-2 mb-3 shadow-sm">
     <input type="hidden" name="generar" value="1">
     <div class="row g-2 align-items-end">
+      <div class="col-12 col-lg-2"><label class="form-label small mb-0" for="vista">Ver</label>
+        <select id="vista" name="vista" class="form-select form-select-sm fw-semibold">{% for k, v in vistas.items() %}<option value="{{ k }}" {{ 'selected' if f.vista == k }}>{{ v }}</option>{% endfor %}</select></div>
       <div class="col-6 col-lg-2"><label class="form-label small mb-0" for="desde">Desde</label>
         <input type="date" id="desde" name="desde" value="{{ f.desde.isoformat() }}" class="form-control form-control-sm"></div>
       <div class="col-6 col-lg-2"><label class="form-label small mb-0" for="hasta">Hasta</label>
@@ -96,6 +112,70 @@
   <div class="card card-body text-muted small">Escoja los filtros y pulse <strong>Generar</strong>. Por defecto toma los últimos 12 meses de ventas cargadas.</div>
   {% elif not filas %}
   <div class="card card-body text-muted text-center py-4">No hay productos con esos filtros. <div class="small mt-1">{{ filtros_txt }}</div></div>
+  {% elif f.vista == 'abc' %}
+  <div class="small text-muted mb-2">{{ filtros_txt }}</div>
+  {% if not abc %}
+  <div class="card card-body text-muted text-center py-4">No hay clientes con ventas de estos productos en el período.</div>
+  {% else %}
+  <div class="row g-2 mb-2">
+    {% for k, ayuda in clases.items() %}{% set r = resumen_abc[k] %}
+    <div class="col-md-4"><div class="card card-body py-2 shadow-sm h-100 kpi-clase {{ k }}" role="button" tabindex="0" data-clase="{{ k }}"
+         title="Clic para ver solo los clientes {{ k }}">
+      <div class="d-flex align-items-center gap-2"><span class="clase {{ k }} fs-6">{{ k }}</span>
+        <span class="fs-5 fw-bold">{{ n(r.clientes) }} cliente{{ 's' if r.clientes != 1 }}</span>
+        <span class="ms-auto text-end"><b>C$ {{ n(r.venta, 2) }}</b><small class="d-block text-muted">{{ "%.1f"|format(r.pct) }}% de la venta</small></span></div>
+      <div class="small text-muted">{{ ayuda|capitalize }}{% if r.bajaron %} · <span style="color:#9a3412">{{ r.bajaron }} bajaron por pago tardío</span>{% endif %}</div>
+    </div></div>
+    {% endfor %}
+  </div>
+  <div class="small text-muted mb-2">Clase por venta C$ (sin IVA) de los productos filtrados en el período. Crédito: si el cliente paga en promedio más de {{ dias_tarde }} días
+    después de su plazo, baja una clase. Pagos según el Análisis de cartera{% if pagos_desde %} desde {{ pagos_desde.strftime('%d/%m/%Y') }}{% endif %}.
+    Barra: <span style="color:#027266;font-weight:600">crédito</span> / <span style="color:#FE6412;font-weight:600">contado</span>.</div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar por clase">
+      <button type="button" class="btn btn-outline-secondary active filtro-clase" data-clase="">Todas</button>
+      {% for k in clases %}<button type="button" class="btn btn-outline-secondary filtro-clase" data-clase="{{ k }}">{{ k }}</button>{% endfor %}
+    </div>
+    <div class="form-check form-check-inline small mb-0 ms-2"><input class="form-check-input" type="checkbox" id="solo-bajaron">
+      <label class="form-check-label" for="solo-bajaron">Solo los que bajaron por pago</label></div>
+    <input type="search" id="buscar-cli" class="form-control form-control-sm ms-auto" style="max-width: 260px" placeholder="Buscar cliente o marca…" aria-label="Buscar cliente o marca">
+  </div>
+  <div class="card shadow-sm"><div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 tabla-abc">
+      <thead class="table-light"><tr>
+        <th>Clase</th><th>Cliente</th><th class="num">Venta C$</th><th class="num">%</th><th class="num" title="Porcentaje acumulado de la venta">Acum.</th>
+        <th class="num">Facturas</th><th class="num" title="Productos distintos">Prod.</th><th title="Parte de su compra a crédito (verde) y de contado (naranja)">% crédito</th>
+        <th>Marca que más compra</th><th>Otras marcas</th>
+        <th class="num" title="Plazo de crédito (ficha del cliente o el más usado en sus facturas)">Plazo</th>
+        <th class="num" title="Días promedio entre la factura y el pago, ponderado por monto">Días de pago</th>
+        <th class="num" title="Porcentaje de lo pagado dentro del plazo (+5 días de gracia)">% a tiempo</th>
+        <th class="num">Vencido C$</th><th>Última compra</th></tr></thead>
+      <tbody>
+        {% for c in abc %}{% set pg = c.pago or {} %}
+        <tr data-clase="{{ c.clase }}" data-bajo="{{ 1 if c.motivo else 0 }}" data-texto="{{ (c.cliente ~ ' ' ~ (c.vendedor or '') ~ ' ' ~ (c.marcas_top|map('first')|join(' ')))|lower }}">
+          <td><span class="clase {{ c.clase }}" title="{{ clases[c.clase] }}">{{ c.clase }}</span></td>
+          <td class="text-truncate" style="max-width: 250px" title="{{ c.cliente }}">{{ c.cliente }}{% if c.vendedor %} <span class="text-muted">· {{ c.vendedor }}</span>{% endif %}
+            {% if c.motivo %}<span class="motivo"><i class="bi bi-arrow-down-circle" aria-hidden="true"></i> {{ c.motivo }}</span>{% endif %}</td>
+          <td class="num fw-semibold">{{ n(c.venta, 2) }}</td><td class="num">{{ "%.1f"|format(c.pct) }}</td><td class="num text-muted">{{ "%.1f"|format(c.pct_acum) }}</td>
+          <td class="num">{{ n(c.n_facturas) }}</td><td class="num">{{ n(c.n_productos) }}</td>
+          <td title="Crédito {{ '%.0f'|format(c.pct_credito) }}% · contado {{ '%.0f'|format(100 - c.pct_credito) }}%"><span class="barra-cred"><span style="width: {{ '%.0f'|format(c.pct_credito) }}%"></span></span><small>{{ '%.0f'|format(c.pct_credito) }}%</small></td>
+          <td>{% if c.marcas_top %}<span class="marca-top">{{ c.marcas_top[0][0] }}</span> <small class="text-muted">{{ '%.0f'|format(c.marcas_top[0][2]) }}%</small>{% endif %}</td>
+          <td class="otras">{% for m, v, pct in c.marcas_top[1:] %}<span class="marca-otra">{{ m }} {{ '%.0f'|format(pct) }}%</span>{{ ' · ' if not loop.last }}{% endfor %}
+            {% if c.n_marcas > 3 %}<span class="marca-otra"> · +{{ c.n_marcas - 3 }}</span>{% endif %}</td>
+          {% if pg %}
+          <td class="num">{{ pg.plazo or '' }}{% if pg.plazo_estimado %}<span class="text-muted" title="Sin términos en la ficha: plazo más usado en sus facturas">*</span>{% endif %}</td>
+          <td class="num {{ 'tarde' if pg.dias_pago is not none and pg.dias_pago > (pg.plazo or 30) + dias_tarde }}">{{ '%.0f'|format(pg.dias_pago) if pg.dias_pago is not none else '—' }}</td>
+          <td class="num">{{ '%.0f'|format(pg.pct_a_tiempo) ~ '%' if pg.pct_a_tiempo is not none else '—' }}</td>
+          <td class="num {{ 'text-danger' if pg.vencido }}" title="{% if pg.max_vencida %}Factura más atrasada: {{ pg.max_vencida }} días{% endif %}">{{ n(pg.vencido, 2) if pg.vencido else '' }}</td>
+          {% else %}<td class="num text-muted" colspan="4">{{ 'Sin pagos registrados' if c.credito > 0 else 'Contado' }}</td>{% endif %}
+          <td>{{ c.ultima.strftime('%d/%m/%Y') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+  <div class="small text-muted mt-1" id="conteo-abc"></div>
+  {% endif %}
   {% else %}
   <div class="small text-muted mb-2">{{ filtros_txt }}</div>
   <div class="row g-2 mb-3">
@@ -187,6 +267,32 @@
     boton.addEventListener('shown.bs.dropdown', () => buscar.focus());
     texto();
   });
+  // Vista A, B y C: filtrar por clase, por los que bajaron y por texto
+  const filas = [...document.querySelectorAll('.tabla-abc tbody tr')];
+  if (filas.length) {
+    let clase = '';
+    const bajaron = document.getElementById('solo-bajaron'), buscar = document.getElementById('buscar-cli'), conteo = document.getElementById('conteo-abc');
+    const aplicar = () => {
+      const q = buscar.value.trim().toLowerCase();
+      let v = 0;
+      filas.forEach(tr => {
+        const ok = (!clase || tr.dataset.clase === clase) && (!bajaron.checked || tr.dataset.bajo === '1') && (!q || tr.dataset.texto.includes(q));
+        tr.classList.toggle('d-none', !ok); v += ok;
+      });
+      document.querySelectorAll('.filtro-clase').forEach(b => b.classList.toggle('active', b.dataset.clase === clase));
+      document.querySelectorAll('.kpi-clase').forEach(b => b.classList.toggle('activo', b.dataset.clase === clase));
+      conteo.textContent = `Se muestran ${v.toLocaleString()} de ${filas.length.toLocaleString()} clientes.`;
+    };
+    const escoger = k => { clase = clase === k ? '' : k; aplicar(); };
+    document.querySelectorAll('.filtro-clase').forEach(b => b.addEventListener('click', () => { clase = b.dataset.clase; aplicar(); }));
+    document.querySelectorAll('.kpi-clase').forEach(b => {
+      b.addEventListener('click', () => escoger(b.dataset.clase));
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); escoger(b.dataset.clase); } });
+    });
+    bajaron.addEventListener('change', aplicar);
+    buscar.addEventListener('input', aplicar);
+    aplicar();
+  }
   document.getElementById('abrir-todos')?.addEventListener('click', () => document.querySelectorAll('details.producto').forEach(d => d.open = true));
   document.getElementById('cerrar-todos')?.addEventListener('click', () => document.querySelectorAll('details.producto').forEach(d => d.open = false));
 })();

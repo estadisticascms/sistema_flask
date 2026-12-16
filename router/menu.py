@@ -44,7 +44,7 @@ SECCIONES = [
                 ("Detalle de facturas", "/detalle_facturas", "bi-receipt", "Cada factura del período: bodega, vendedor, cliente, subtotal, descuento, IVA y total", "facturas listado detalle factura cliente facturador iva descuento"),
                 ("Ventas mensuales", "/reporte_ventas_mes", "bi-calendar-month", "Comparativo de meses: vendedores, top 10 productos y marcas", "mes neta contado credito devoluciones ranking comparativo"),
                 ("Trabajos de taller", "/reporte_armados", "bi-tools", "Armado de mangueras, trabajos y armado de fricción: venta, margen y mano de obra", "armados mangueras friccion fricciones mixtas bienes taller hidraulica"),
-                ("Clientes por producto", "/ventas_producto_cliente", "bi-person-check", "Quién compró cada producto, en cuántas facturas y en qué meses; existencia actual", "clientes producto marca proveedor suplidor bodega facturas meses estacionalidad existencia"),
+                ("Clientes por producto", "/ventas_producto_cliente", "bi-person-check", "Quién compró cada producto, en cuántas facturas y en qué meses; lista de clientes A, B y C con su marca preferida y cómo pagan", "clientes producto marca proveedor suplidor bodega facturas meses estacionalidad existencia abc a b c clasificacion pago credito"),
                 ("Ventas por bodega", "/ventas_bodega", "bi-shop", "Unidades vendidas por bodega", "sucursal"),
             ]},
             {"titulo": "Por zona y departamento", "icono": "bi-map", "descripcion": "Mapa y comparativos por departamento y vendedor", "items": [

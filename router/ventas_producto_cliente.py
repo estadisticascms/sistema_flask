@@ -9,8 +9,15 @@
   Total del período seleccionado en unidades y costo C$; «último ingreso» es la fecha más reciente, aunque sea antes del período.
 - Existencia por bodega: cada bodega donde hay existencia, con su cantidad (las filtradas resaltadas, las demás como «otras»).
 - Agrupación por «Familia | Subfamilia» (clasificación de productos, tabla clase_prod); lo que no tiene clasificación va al final
-  como «Sin clasificar». Dentro de cada grupo se respeta el orden escogido. El segmento queda solo como columna en el Excel."""
+  como «Sin clasificar». Dentro de cada grupo se respeta el orden escogido. El segmento queda solo como columna en el Excel.
+- Vista «Clientes A, B y C»: una fila por cliente con la venta de los productos filtrados. Clase por venta C$ del período, igual que
+  el ABC de productos del Sugerido: A = clientes que suman el 80% de la venta, B = el siguiente 15%, C = el último 5%.
+  Clientes de crédito: días promedio de pago, % pagado a tiempo, saldo y vencido salen del Análisis de cartera (desde enero 2026);
+  si pagan en promedio más de 30 días después de su plazo bajan una clase (A → B, B → C) y se anota el motivo.
+  Marca que más compra = la de mayor venta C$ del cliente (con la 2ª y la 3ª). El filtro de cliente se aplica después de
+  clasificar, así la clase de cada cliente es la misma que en la lista completa."""
 import io
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, render_template, request, send_file
@@ -21,6 +28,7 @@ from openpyxl.utils import get_column_letter
 from utils.db import get_connection
 from router.accesos import requiere_acceso
 from router.existencias_bodegas import lista_bodegas
+from router.sugerido_compras import ABC_A, ABC_B
 
 ventas_producto_cliente_bp = Blueprint("ventas_producto_cliente", __name__)
 VISTA = "ventas_producto_cliente"
@@ -31,6 +39,9 @@ SIN_CLASIFICAR = "Sin clasificar"
 POCO_INFORMATIVOS = {"", "Sin definir", "No aplica", "Por clasificar"}
 MAX_CLIENTES_PANTALLA = 60
 LOTE_CODIGOS = 1000               # códigos por consulta IN (...)
+DIAS_TARDE = 30                   # paga en promedio más de estos días después de su plazo: baja una clase
+CLASES = {"A": f"suman el {ABC_A}% de la venta", "B": f"el siguiente {ABC_B - ABC_A}%", "C": f"el último {100 - ABC_B}%"}
+VISTAS = {"producto": "Por producto", "abc": "Clientes A, B y C"}
 ORDENES = {"venta": "Mayor venta", "unidades": "Más unidades", "clientes": "Más clientes", "existencia": "Mayor existencia", "codigo": "Código"}
 
 
@@ -77,12 +88,13 @@ def leer_filtros(args):
         "meses": meses, "medida": "monto" if args.get("medida") == "monto" else "unidades",
         "orden": args.get("orden") if args.get("orden") in ORDENES else "venta",
         "sin_venta": args.get("sin_venta") == "1",
+        "vista": args.get("vista") if args.get("vista") in VISTAS else "producto",
     }
 
 
 def params_url(f):
     p = [("desde", f["desde"].isoformat()), ("hasta", f["hasta"].isoformat()), ("q", f["q"]), ("cliente", f["cliente"]),
-         ("meses", f["meses"]), ("medida", f["medida"]), ("orden", f["orden"])]
+         ("meses", f["meses"]), ("medida", f["medida"]), ("orden", f["orden"]), ("vista", f["vista"])]
     p += [("bodega", b) for b in f["bodegas"]] + [("proveedor", x) for x in f["proveedores"]] + [("marca", m) for m in f["marcas"]]
     if f["sin_venta"]:
         p.append(("sin_venta", "1"))
@@ -169,11 +181,10 @@ def calcular(f):
 
         # 3) Ventas del período. Con filtros de producto se consultan solo esos códigos (índice código + fecha);
         #    sin filtros, una pasada por fecha y se filtra en Python
-        sql = ("SELECT Codigo, `Cod. CLiente`, Cliente, `Tipo Factura`, `No. Factura`, Fecha, `Cantidad Vendida`, `Sub-Total 2`, Vendedor "
-               "FROM ventas_por_producto WHERE Fecha BETWEEN %s AND %s AND Estatus <> 'Anulado'")
+        #    El filtro de cliente se aplica abajo, después de sumar por cliente para la clasificación A, B y C
+        sql = ("SELECT Codigo, `Cod. CLiente`, Cliente, `Tipo Factura`, `No. Factura`, Fecha, `Cantidad Vendida`, `Sub-Total 2`, Vendedor, "
+               "`Contado/Credito` FROM ventas_por_producto WHERE Fecha BETWEEN %s AND %s AND Estatus <> 'Anulado'")
         params = [f["desde"].isoformat(), f["hasta"].isoformat()]
-        for palabra in f["cliente"].split():
-            sql += " AND Cliente LIKE %s"; params.append(f"%{palabra}%")
         filtrado = bool(f["marcas"] or f["proveedores"] or f["q"] or f["bodegas"])
         if filtrado and not catalogo:
             ventas = []
@@ -210,19 +221,35 @@ def calcular(f):
         conn.close()
 
     por_anio = f["meses"] == "anio"
-    productos = {}
-    for cod, cod_cli, cliente, tipo, factura, fch, cant, monto, vendedor in ventas:
+    palabras_cli = [sin_acentos(p) for p in f["cliente"].split()]
+    productos, compradores = {}, {}
+    for cod, cod_cli, cliente, tipo, factura, fch, cant, monto, vendedor, contado_credito in ventas:
         if cod not in catalogo:
             continue
         cant, monto = float(cant or 0), float(monto or 0)
         fch = str(fch)[:10]
         mes = int(fch[5:7]) if por_anio else fch[:7]
         fac = f"{tipo}-{int(factura) if factura is not None else ''}"
+        # Código 0 = cliente de contado sin ficha (cada venta con el nombre escrito): se separa por nombre
+        cli_id = int(cod_cli) if cod_cli else " ".join((cliente or "(sin nombre)").upper().split())
+        # Por cliente (todos, para la clase A, B o C): venta, crédito y marcas
+        b = compradores.setdefault(cli_id, {"codigo": cli_id if isinstance(cli_id, int) else None, "cliente": (cliente or "(sin nombre)").strip(),
+                                            "venta": 0.0, "unidades": 0.0, "credito": 0.0, "facturas": set(), "productos": set(),
+                                            "marcas": {}, "ultima": fch, "vendedor": ""})
+        b["venta"] += monto; b["unidades"] += cant; b["facturas"].add(fac); b["productos"].add(cod)
+        if (contado_credito or "").strip().upper().startswith("CRED"):
+            b["credito"] += monto
+        marca = catalogo[cod]["marca"] or "Sin marca"
+        b["marcas"][marca] = b["marcas"].get(marca, 0.0) + monto
+        if fch >= b["ultima"] or not b["vendedor"]:
+            b["vendedor"] = vendedor_corto(vendedor) or b["vendedor"]
+        b["ultima"] = max(b["ultima"], fch)
+        if palabras_cli and not all(p in sin_acentos(cliente) for p in palabras_cli):
+            continue
         p = productos.setdefault(cod, {"unidades": 0.0, "venta": 0.0, "facturas": set(), "meses": {}, "clientes": {}})
         p["unidades"] += cant; p["venta"] += monto; p["facturas"].add(fac)
         pm = p["meses"].setdefault(mes, [0.0, 0.0]); pm[0] += cant; pm[1] += monto
-        cli_id = int(cod_cli) if cod_cli is not None else (cliente or "")
-        c = p["clientes"].setdefault(cli_id, {"codigo": cli_id if isinstance(cli_id, int) else None, "cliente": (cliente or "").strip(),
+        c = p["clientes"].setdefault(cli_id, {"codigo": cli_id if isinstance(cli_id, int) else None, "cliente": (cliente or "(sin nombre)").strip(),
                                              "unidades": 0.0, "venta": 0.0, "facturas": set(), "ultima": fch, "primera": fch, "meses": {},
                                              "vendedor": ""})
         c["unidades"] += cant; c["venta"] += monto; c["facturas"].add(fac)
@@ -271,7 +298,59 @@ def calcular(f):
                "ingresos": sum(r["ingresos"] for r in filas), "ingresos_costo": sum(r["ingresos_costo"] for r in filas),
                "facturas": len(set().union(*(productos[c]["facturas"] for c in productos if c in codigos))) if productos else 0,
                "clientes": len({cid for r in filas for cid in productos.get(r["codigo"], {"clientes": {}})["clientes"]})}
-    return filas, totales
+    return filas, totales, compradores
+
+
+def sin_acentos(texto):
+    return "".join(ch for ch in unicodedata.normalize("NFD", (texto or "").upper()) if unicodedata.category(ch) != "Mn")
+
+
+# -----------------------------
+# Clientes A, B y C
+# -----------------------------
+def pagos_credito(f):
+    """{nombre normalizado: cliente del Análisis de cartera} con plazo, días de pago, % a tiempo, saldo y vencido del período."""
+    from router.analisis_cartera import INICIO_DATOS, calcular as calcular_cartera, clave, fecha_datos   # aquí: evita importaciones circulares
+    from router.ventas_bodegas import en_cache
+    if f["hasta"] < INICIO_DATOS:
+        return {}, clave, INICIO_DATOS
+    fc = {"desde": max(f["desde"], INICIO_DATOS), "hasta": f["hasta"], "corte": fecha_datos(), "vendedor": "", "q": "", "reco": ""}
+    r = en_cache(f"vpc_cartera_{fc['desde']}_{fc['hasta']}_{fc['corte']}", lambda: calcular_cartera(fc), segundos=300)
+    return {clave(c["cliente"]): c for c in r["clientes"]}, clave, fc["desde"]
+
+
+def clasificar_abc(compradores, f):
+    """Lista de clientes con su clase A, B o C (por venta y, si es de crédito, ajustada por cómo paga) y sus marcas."""
+    lista = sorted(compradores.values(), key=lambda c: (-c["venta"], c["cliente"]))
+    total = sum(max(c["venta"], 0) for c in lista)
+    pagos, clave, pagos_desde = pagos_credito(f)
+    acumulado = 0.0
+    for c in lista:
+        antes = acumulado / total * 100 if total else 100
+        acumulado += max(c["venta"], 0)
+        c["clase_venta"] = "A" if antes < ABC_A else "B" if antes < ABC_B else "C"
+        c["pct"] = c["venta"] / total * 100 if total else 0
+        c["pct_acum"] = acumulado / total * 100 if total else 0
+        c["n_facturas"], c["n_productos"], c["n_marcas"] = len(c["facturas"]), len(c["productos"]), len(c["marcas"])
+        c["marcas_top"] = [(m, v, v / c["venta"] * 100 if c["venta"] else 0)
+                           for m, v in sorted(c["marcas"].items(), key=lambda x: (-x[1], x[0]))[:3] if v > 0]
+        c["pct_credito"] = c["credito"] / c["venta"] * 100 if c["venta"] else 0
+        c["ultima"] = date.fromisoformat(c["ultima"]) if isinstance(c["ultima"], str) else c["ultima"]
+        c["pago"] = pagos.get(clave(c["cliente"])) if c["credito"] > 0 else None
+        c["clase"], c["motivo"] = c["clase_venta"], ""
+        pago = c["pago"]
+        if pago and pago.get("dias_pago") is not None and pago["dias_pago"] > (pago["plazo"] or 30) + DIAS_TARDE and c["clase"] != "C":
+            c["clase"] = "B" if c["clase"] == "A" else "C"
+            c["motivo"] = f"Bajó de {c['clase_venta']}: paga en promedio a {pago['dias_pago']:.0f} días con plazo de {pago['plazo'] or 30}"
+    palabras = [sin_acentos(p) for p in f["cliente"].split()]
+    if palabras:
+        lista = [c for c in lista if all(p in sin_acentos(c["cliente"]) for p in palabras)]
+    resumen = {k: {"clientes": sum(1 for c in lista if c["clase"] == k), "venta": sum(c["venta"] for c in lista if c["clase"] == k),
+                   "bajaron": sum(1 for c in lista if c["clase_venta"] == k and c["clase"] != k)} for k in CLASES}
+    venta = sum(c["venta"] for c in lista)
+    for k in resumen:
+        resumen[k]["pct"] = resumen[k]["venta"] / venta * 100 if venta else 0
+    return lista, resumen, pagos_desde
 
 
 def etiqueta_familia(familia, subfamilia):
@@ -333,8 +412,10 @@ def reporte():
     f = leer_filtros(request.args)
     marcas, proveedores = listas_catalogo()
     generado = request.args.get("generar") == "1"
-    filas, t = calcular(f) if generado else ([], None)
+    filas, t, compradores = calcular(f) if generado else ([], None, {})
+    abc, resumen_abc, pagos_desde = clasificar_abc(compradores, f) if generado and f["vista"] == "abc" else ([], None, None)
     return render_template("ventas_producto_cliente.html", f=f, filas=filas[:MAX_PRODUCTOS_PANTALLA], t=t, generado=generado,
+                           abc=abc, resumen_abc=resumen_abc, pagos_desde=pagos_desde, clases=CLASES, vistas=VISTAS, dias_tarde=DIAS_TARDE,
                            grupos=agrupar(filas[:MAX_PRODUCTOS_PANTALLA]),
                            bodegas=lista_bodegas(), marcas=marcas, proveedores=proveedores, ordenes=ORDENES,
                            meses=claves_meses(f), params=params_url(f), filtros_txt=descripcion_filtros(f),
@@ -345,7 +426,7 @@ def reporte():
 @requiere_acceso(VISTA)
 def excel():
     f = leer_filtros(request.args)
-    filas, t = calcular(f)
+    filas, t, compradores = calcular(f)
     meses = claves_meses(f)
     i = 1 if f["medida"] == "monto" else 0
     medida = "C$" if i else "unid."
@@ -615,6 +696,59 @@ def excel():
         c.number_format = "#,##0.##"
     he.freeze_panes = "D5"
     he.auto_filter.ref = f"A4:{get_column_letter(len(cols_e))}{max(tot - 1, 4)}"
+
+    # Hoja 5: clientes A, B y C (primera hoja si se escogió esa vista)
+    abc, resumen_abc, pagos_desde = clasificar_abc(compradores, f)
+    ha = wb.create_sheet("Clientes A B C")
+    titulo(ha, "Grupo Comersa · Clientes A, B y C")
+    ha["A3"] = (f"Clase por venta C$ de los productos filtrados: A = {CLASES['A']}, B = {CLASES['B']}, C = {CLASES['C']}. "
+                f"Crédito: si paga en promedio más de {DIAS_TARDE} días después de su plazo baja una clase. "
+                f"Pagos según el Análisis de cartera desde {pagos_desde:%d/%m/%Y}." if pagos_desde else "")
+    ha["A3"].font = Font(size=9, color="52514E")
+    cols_a = [("Clase", 7), ("Clase por venta", 8), ("Motivo del cambio", 40), ("Código cliente", 10), ("Cliente", 36), ("Vendedor", 16),
+              ("Venta C$", 14), ("% de la venta", 9), ("% acumulado", 9), ("Unidades", 10), ("Facturas", 9), ("Productos distintos", 10),
+              ("Venta a crédito C$", 14), ("% a crédito", 9), ("Marca que más compra", 18), ("Venta en esa marca C$", 14),
+              ("% de su compra", 9), ("2ª marca", 18), ("3ª marca", 18), ("Marcas distintas", 9), ("Plazo (días)", 8),
+              ("Días promedio de pago", 9), ("% pagado a tiempo", 9), ("Saldo C$", 13), ("Vencido C$", 13), ("Días máx. vencida", 9),
+              ("Último pago", 11), ("Última compra", 11)]
+    encabezar(ha, 4, cols_a)
+    fmt_a = {7: "#,##0.00", 8: "0.0%", 9: "0.0%", 10: "#,##0.##", 13: "#,##0.00", 14: "0.0%", 16: "#,##0.00", 17: "0.0%",
+             22: "#,##0", 23: "0.0%", 24: "#,##0.00", 25: "#,##0.00", 26: "#,##0", 27: "dd/mm/yyyy", 28: "dd/mm/yyyy"}
+    relleno_clase = {"A": VERDE, "B": NARANJA, "C": "8A8984"}
+    for n, c in enumerate(abc, start=5):
+        mt, pg = c["marcas_top"], c["pago"] or {}
+        marca_txt = lambda j: f"{mt[j][0]} ({mt[j][2]:.0f}%)" if len(mt) > j else None
+        escribir(ha, n, [c["clase"], c["clase_venta"], c["motivo"] or None, c["codigo"], c["cliente"], c["vendedor"] or None,
+                         round(c["venta"], 2), c["pct"] / 100, c["pct_acum"] / 100, c["unidades"], c["n_facturas"], c["n_productos"],
+                         round(c["credito"], 2) or None, c["pct_credito"] / 100 if c["credito"] else None,
+                         mt[0][0] if mt else None, round(mt[0][1], 2) if mt else None, mt[0][2] / 100 if mt else None,
+                         marca_txt(1), marca_txt(2), c["n_marcas"],
+                         pg.get("plazo"), round(pg["dias_pago"]) if pg.get("dias_pago") is not None else None,
+                         pg["pct_a_tiempo"] / 100 if pg.get("pct_a_tiempo") is not None else None,
+                         round(pg["saldo"], 2) if pg.get("saldo") else None, round(pg["vencido"], 2) if pg.get("vencido") else None,
+                         pg.get("max_vencida") or None, pg.get("ultimo_pago"), c["ultima"]], fmt_a)
+        celda = ha.cell(row=n, column=1)
+        celda.font = Font(bold=True, color="FFFFFF")
+        celda.fill = PatternFill("solid", fgColor=relleno_clase[c["clase"]])
+        celda.alignment = Alignment(horizontal="center")
+        if c["motivo"]:
+            ha.cell(row=n, column=3).font = Font(color="9A3412")
+    fila_r = len(abc) + 6
+    for k in CLASES:
+        r = resumen_abc[k]
+        ha.cell(row=fila_r, column=1, value=k).font = Font(bold=True)
+        ha.cell(row=fila_r, column=5, value=f"{r['clientes']:,} clientes · {CLASES[k]}"
+                + (f" · {r['bajaron']} bajaron por pago" if r["bajaron"] else ""))
+        ha.cell(row=fila_r, column=7, value=round(r["venta"], 2)).number_format = "#,##0.00"
+        ha.cell(row=fila_r, column=8, value=r["pct"] / 100).number_format = "0.0%"
+        fila_r += 1
+    ha.freeze_panes = "F5"
+    ha.auto_filter.ref = f"A4:{get_column_letter(len(cols_a))}{max(len(abc) + 4, 4)}"
+    if f["vista"] == "abc":
+        wb.move_sheet(ha, offset=-(len(wb.sheetnames) - 1))
+        for hoja in wb.worksheets:
+            hoja.sheet_view.tabSelected = hoja is ha
+        wb.active = 0
 
     salida = io.BytesIO()
     wb.save(salida)
