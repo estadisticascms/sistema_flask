@@ -268,14 +268,15 @@ def _calcular(f):
         c = clientes.get(cid)
         if c is None:
             c = clientes[cid] = {"id": cid, "codigo": cid if isinstance(cid, int) else None, "cliente": (cliente or "(sin nombre)").strip(),
-                                 "venta": 0.0, "unidades": 0.0, "credito": 0.0, "facturas": set(), "productos": set(), "marcas": {},
-                                 "plazos": {}, "ultima": fch, "vendedor": "", "_fv": ""}
+                                 "venta": 0.0, "unidades": 0.0, "credito": 0.0, "facturas": set(), "fact_credito": set(), "productos": set(),
+                                 "marcas": {}, "plazos": {}, "ultima": fch, "vendedor": "", "_fv": ""}
         c["venta"] += monto; c["unidades"] += cant
         c["facturas"].add((tipo, factura)); c["productos"].add(codigo)
         m = (marca or "").strip() or "Sin marca"
         c["marcas"][m] = c["marcas"].get(m, 0.0) + monto
         if es_credito(cont_cred):
             c["credito"] += monto
+            c["fact_credito"].add((tipo, factura))
             num = numero_factura(factura)
             if num is not None:
                 factura_de[num] = cid if factura_de.get(num, cid) == cid else None     # mismo número en dos clientes: no se usa
@@ -308,7 +309,10 @@ def _calcular(f):
         c["clase_venta"] = "A" if antes < ABC_A else "B" if antes < ABC_B else "C"
         c["pct"] = c["venta"] / total * 100 if total else 0
         c["pct_acum"] = acumulado / total * 100 if total else 0
-        c["n_facturas"], c["n_productos"], c["n_marcas"] = len(c.pop("facturas")), len(c.pop("productos")), len(c["marcas"])
+        facturas, fact_credito = c.pop("facturas"), c.pop("fact_credito")
+        c["n_facturas"], c["n_productos"], c["n_marcas"] = len(facturas), len(c.pop("productos")), len(c["marcas"])
+        c["n_fact_credito"], c["n_fact_contado"] = len(fact_credito), len(facturas - fact_credito)
+        c["contado"] = c["venta"] - c["credito"]
         c["marcas_top"] = [(m, v, v / c["venta"] * 100 if c["venta"] else 0)
                            for m, v in sorted(c["marcas"].items(), key=lambda x: (-x[1], x[0]))[:3] if v > 0]
         c["pct_credito"] = c["credito"] / c["venta"] * 100 if c["venta"] else 0
@@ -341,6 +345,7 @@ def resumen_clases(lista):
     for k in CLASES:
         de_k = [c for c in lista if c["clase"] == k]
         resumen[k] = {"clientes": len(de_k), "venta": sum(c["venta"] for c in de_k),
+                      "contado": sum(c["contado"] for c in de_k), "credito": sum(c["credito"] for c in de_k),
                       "pct": sum(c["venta"] for c in de_k) / venta * 100 if venta else 0,
                       "bajaron": sum(1 for c in lista if c["clase_venta"] == k and c["clase"] != k)}
     return resumen
@@ -410,8 +415,10 @@ def detalle_cliente(f, cid):
         p = productos.setdefault(codigo, {"codigo": codigo, "parte": (parte or "").strip(), "nombre": (descr or "").strip(), "marca": m,
                                           "venta": 0.0, "unidades": 0.0, "facturas": set(), "ultima": fch})
         p["venta"] += monto; p["unidades"] += cant; p["facturas"].add((tipo, factura)); p["ultima"] = max(p["ultima"], fch)
-        mes = meses.setdefault(fch[:7], [0.0, set()])
+        mes = meses.setdefault(fch[:7], [0.0, set(), 0.0])
         mes[0] += monto; mes[1].add((tipo, factura))
+        if es_credito(cont_cred):
+            mes[2] += monto
         fa = facturas.setdefault((tipo, factura), {"tipo": tipo, "numero": int(factura) if factura is not None else None, "fecha": fch,
                                                     "credito": es_credito(cont_cred), "plazo": int(plazo) if plazo is not None else None,
                                                     "vendedor": vendedor_corto(vendedor), "venta": 0.0, "lineas": 0})
@@ -427,8 +434,9 @@ def detalle_cliente(f, cid):
         p["ultima"] = date.fromisoformat(p["ultima"])
     lista_meses, a, mm = [], f["desde"].year, f["desde"].month
     while (a, mm) <= (f["hasta"].year, f["hasta"].month):
-        venta_mes, facts = meses.get(f"{a}-{mm:02d}", (0.0, set()))
-        lista_meses.append({"mes": f"{MESES[mm - 1]} {str(a)[2:]}", "venta": venta_mes, "facturas": len(facts)})
+        venta_mes, facts, credito_mes = meses.get(f"{a}-{mm:02d}", (0.0, set(), 0.0))
+        lista_meses.append({"mes": f"{MESES[mm - 1]} {str(a)[2:]}", "venta": venta_mes, "facturas": len(facts),
+                            "credito": credito_mes, "contado": venta_mes - credito_mes})
         a, mm = (a + 1, 1) if mm == 12 else (a, mm + 1)
     lista_facturas = sorted(facturas.values(), key=lambda x: (x["fecha"], x["numero"] or 0), reverse=True)
     for x in lista_facturas:
@@ -441,7 +449,8 @@ def detalle_cliente(f, cid):
             usados[x["plazo"]] = usados.get(x["plazo"], 0) + 1
     plazo = ficha.get("plazo") or plazo_mas_usado(usados)
     return {"cliente": nombre, "codigo": cid if isinstance(cid, int) else None, "venta": venta,
-            "unidades": sum(p["unidades"] for p in productos.values()), "credito": credito,
+            "unidades": sum(p["unidades"] for p in productos.values()), "credito": credito, "contado": venta - credito,
+            "n_fact_credito": sum(1 for x in lista_facturas if x["credito"]), "n_fact_contado": sum(1 for x in lista_facturas if not x["credito"]),
             "pct_credito": credito / venta * 100 if venta else 0, "terminos": ficha.get("terminos"),
             "vendedor": lista_facturas[0]["vendedor"] if lista_facturas else "",
             "marcas": sorted(marcas.values(), key=lambda x: -x["venta"]),
@@ -531,19 +540,19 @@ def excel():
     ws.title = "Clientes A B C"
     titulo(ws, "Grupo Comersa · Clientes A, B y C")
     cols = [("Clase", 7), ("Clase por venta", 8), ("Motivo del cambio", 40), ("Código cliente", 10), ("Cliente", 36), ("Vendedor", 16),
-            ("Venta C$", 14), ("% de la venta", 9), ("% acumulado", 9), ("Unidades", 10), ("Facturas", 9), ("Productos distintos", 10),
-            ("Venta a crédito C$", 14), ("% a crédito", 9), ("Marca que más compra", 18), ("Venta en esa marca C$", 14),
+            ("Venta C$", 14), ("% de la venta", 9), ("% acumulado", 9), ("Venta de contado C$", 14), ("Venta a crédito C$", 14),
+            ("% a crédito", 9), ("Facturas de contado", 9), ("Facturas de crédito", 9), ("Unidades", 10), ("Productos distintos", 10), ("Marca que más compra", 18), ("Venta en esa marca C$", 14),
             ("% de su compra", 9), ("2ª marca", 18), ("3ª marca", 18), ("Marcas distintas", 9), ("Plazo (días)", 8),
             ("Días promedio de pago", 9), ("% pagado a tiempo", 9), ("Abonos", 8), ("Pagado C$", 14), ("Último pago", 11), ("Última compra", 11)]
     encabezar(ws, 5, cols)
-    fmt = {7: "#,##0.00", 8: "0.0%", 9: "0.0%", 10: "#,##0.##", 13: "#,##0.00", 14: "0.0%", 16: "#,##0.00", 17: "0.0%",
-           22: "#,##0", 23: "0.0%", 25: "#,##0.00", 26: "dd/mm/yyyy", 27: "dd/mm/yyyy"}
+    fmt = {7: "#,##0.00", 8: "0.0%", 9: "0.0%", 10: "#,##0.00", 11: "#,##0.00", 12: "0.0%", 15: "#,##0.##", 18: "#,##0.00", 19: "0.0%",
+           24: "#,##0", 25: "0.0%", 27: "#,##0.00", 28: "dd/mm/yyyy", 29: "dd/mm/yyyy"}
     for n, c in enumerate(abc, start=6):
         mt, pg = c["marcas_top"], c["pago"] or {}
         otra = lambda j: f"{mt[j][0]} ({mt[j][2]:.0f}%)" if len(mt) > j else None
         escribir(ws, n, [c["clase"], c["clase_venta"], c["motivo"] or None, c["codigo"], c["cliente"], c["vendedor"] or None,
-                         round(c["venta"], 2), c["pct"] / 100, c["pct_acum"] / 100, c["unidades"], c["n_facturas"], c["n_productos"],
-                         round(c["credito"], 2) or None, c["pct_credito"] / 100 if c["credito"] else None,
+                         round(c["venta"], 2), c["pct"] / 100, c["pct_acum"] / 100, round(c["contado"], 2) or None, round(c["credito"], 2) or None,
+                         c["pct_credito"] / 100, c["n_fact_contado"] or None, c["n_fact_credito"] or None, c["unidades"], c["n_productos"],
                          mt[0][0] if mt else None, round(mt[0][1], 2) if mt else None, mt[0][2] / 100 if mt else None,
                          otra(1), otra(2), c["n_marcas"], pg.get("plazo"),
                          round(pg["dias"]) if pg.get("dias") is not None else None,
@@ -559,6 +568,8 @@ def excel():
         ws.cell(row=fila, column=5, value=f"{r['clientes']:,} clientes · {CLASES[k]}" + (f" · {r['bajaron']} bajaron por pago" if r["bajaron"] else ""))
         ws.cell(row=fila, column=7, value=round(r["venta"], 2)).number_format = "#,##0.00"
         ws.cell(row=fila, column=8, value=r["pct"] / 100).number_format = "0.0%"
+        ws.cell(row=fila, column=10, value=round(r["contado"], 2)).number_format = "#,##0.00"
+        ws.cell(row=fila, column=11, value=round(r["credito"], 2)).number_format = "#,##0.00"
         fila += 1
     ws.freeze_panes = "F6"
     ws.auto_filter.ref = f"A5:{get_column_letter(len(cols))}{max(len(abc) + 5, 5)}"

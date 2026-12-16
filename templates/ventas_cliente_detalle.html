@@ -15,8 +15,13 @@
   .kpi b { font-size: 1.1rem; color: #027266; }
   .meses { display: flex; align-items: flex-end; gap: 4px; height: 130px; padding-top: 18px; }
   .meses .col-mes { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
-  .meses .bar { width: 100%; max-width: 34px; background: #027266; border-radius: 4px 4px 0 0; min-height: 0; }
-  .meses .col-mes:hover .bar { background: #01564d; }
+  .meses .bar { width: 100%; max-width: 34px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  .meses .bar > span { display: block; width: 100%; }
+  .meses .bar .co { background: #FE6412; border-radius: 4px 4px 0 0; } .meses .bar .cr { background: #027266; }
+  .meses .bar .cr:first-child { border-radius: 4px 4px 0 0; }
+  .meses .col-mes:hover .bar > span { filter: brightness(.88); }
+  .punto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .punto.co { background: #FE6412; } .punto.cr { background: #027266; }
   .meses .et { font-size: .68rem; color: #6b6a66; margin-top: 3px; white-space: nowrap; }
   .meses .val { font-size: .66rem; color: #3d3c39; white-space: nowrap; margin-bottom: 2px; }
   .tarde { color: #b42318; font-weight: 600; }
@@ -42,7 +47,8 @@
       {% if c %}<div class="kpi"><small>Parte de la venta</small><b>{{ n(c.pct, 2) }}%</b><small>acumulado {{ n(c.pct_acum, 1) }}% de {{ n(n_clientes) }} clientes</small></div>{% endif %}
       <div class="kpi"><small>Venta C$ (sin IVA)</small><b>{{ n(d.venta, 2) }}</b><small>{{ n(d.unidades) }} unidades</small></div>
       <div class="kpi"><small>Facturas</small><b>{{ n(d.facturas|length) }}</b><small>{{ n(d.productos|length) }} productos distintos</small></div>
-      <div class="kpi"><small>A crédito</small><b>{{ n(d.pct_credito) }}%</b><small>C$ {{ n(d.credito, 2) }}</small></div>
+      <div class="kpi"><small><span class="punto co"></span>De contado</small><b>C$ {{ n(d.contado, 2) }}</b><small>{{ n(100 - d.pct_credito) }}% · {{ d.n_fact_contado }} factura(s)</small></div>
+      <div class="kpi"><small><span class="punto cr"></span>A crédito</small><b>C$ {{ n(d.credito, 2) }}</b><small>{{ n(d.pct_credito) }}% · {{ d.n_fact_credito }} factura(s)</small></div>
       <div class="kpi"><small>Marca que más compra</small><b>{{ d.marcas[0].marca if d.marcas else '—' }}</b><small>{% if d.marcas %}{{ n(d.marcas[0].pct) }}% de su compra · {{ d.marcas|length }} marca(s){% endif %}</small></div>
       {% if d.credito > 0 or d.pagos %}
       <div class="kpi"><small>Plazo</small><b>{{ d.plazo }} días</b><small>{{ d.terminos or ('más usado en sus facturas' if d.plazo_estimado else '') }}</small></div>
@@ -68,13 +74,16 @@
             {% endfor %}
           </tbody></table></div></div>
 
-      <div class="card shadow-sm mb-3"><div class="card-header bg-white fw-semibold small"><i class="bi bi-calendar3" aria-hidden="true"></i> Venta por mes (C$)</div>
+      <div class="card shadow-sm mb-3"><div class="card-header bg-white fw-semibold small d-flex justify-content-between"><span><i class="bi bi-calendar3" aria-hidden="true"></i> Venta por mes (C$)</span>
+          <span class="fw-normal text-muted"><span class="punto co"></span>Contado <span class="punto cr ms-2"></span>Crédito</span></div>
         <div class="card-body py-2">
           <div class="meses" role="img" aria-label="Venta por mes">
             {% for m in d.meses %}
-            <div class="col-mes" title="{{ m.mes }}: C$ {{ n(m.venta, 2) }} · {{ m.facturas }} factura(s)">
+            <div class="col-mes" title="{{ m.mes }}: C$ {{ n(m.venta, 2) }} · contado C$ {{ n(m.contado, 2) }} · crédito C$ {{ n(m.credito, 2) }} · {{ m.facturas }} factura(s)">
               <span class="val">{{ (n(m.venta / 1000, 0) ~ 'k') if m.venta >= 1000 else (n(m.venta) if m.venta else '') }}</span>
-              <div class="bar" style="height: {{ (m.venta / max_mes * 100) if max_mes > 0 and m.venta > 0 else 0 }}%"></div>
+              <div class="bar" style="height: {{ (m.venta / max_mes * 100) if max_mes > 0 and m.venta > 0 else 0 }}%">
+                {% if m.contado > 0 %}<span class="co" style="flex: {{ m.contado }}"></span>{% endif %}
+                {% if m.credito > 0 %}<span class="cr" style="flex: {{ m.credito }}"></span>{% endif %}</div>
               <span class="et">{{ m.mes }}</span></div>
             {% endfor %}
           </div>
