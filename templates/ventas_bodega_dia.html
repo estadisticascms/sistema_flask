@@ -79,6 +79,8 @@
   #reporte .nuevos .et { display: inline-block; font-weight: 800; font-size: 1rem; border-radius: 8px; padding: 3px 10px; white-space: nowrap; }
   #reporte .nuevos .et.cero { background: #b42318; color: #fff; } #reporte .nuevos .et.poco { background: #FE6412; color: #1f1f1d; }
   #reporte .nuevos .dd { display: block; font-size: .75rem; color: #52514e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #reporte .nuevos .imp { display: inline-block; margin-top: 3px; font-size: .74rem; font-weight: 700; border-radius: 8px; padding: 1px 8px; }
+  #reporte .nuevos .imp.camino { background: #027266; color: #fff; } #reporte .nuevos .imp.cot { background: #e3e1db; color: #1f1f1d; }
   #reporte .nuevos .nota { font-size: .68rem; color: #6b6a66; padding: 6px 14px 8px; }
   #reporte .pie { font-size: .72rem; color: #8a8984; padding: 6px 18px 12px; display: flex; justify-content: space-between; gap: 8px; }
   .controles { max-width: 620px; margin: 0 auto 10px; }
@@ -123,7 +125,8 @@
         <div class="prod">
           <div class="d"><div class="parte">{{ p.numero_parte or 'Sin nº de parte' }} <span>{{ p.marca or 'sin marca' }}</span></div>
             <div class="n1">{{ p.descripcion }}</div>
-            <div class="det">Ingresó {{ p.ingreso.strftime('%d/%m') }}{% if p.primera_vez %} (primera vez){% endif %}: {{ u(p.ingresado) }} · vendidas <strong>{{ u(p.vendido) }}</strong> a {{ p.clientes }} clientes</div></div>
+            <div class="det">Ingresó {{ p.ingreso.strftime('%d/%m') }}{% if p.primera_vez %} (primera vez){% endif %}: {{ u(p.ingresado) }} · vendidas <strong>{{ u(p.vendido) }}</strong> a {{ p.clientes }} clientes</div>
+            {% if p.pedido %}<div class="imp {{ 'camino' if p.pedido.camino else 'cot' }}"><i class="bi {{ 'bi-truck' if p.pedido.camino else 'bi-file-earmark-text' }}" aria-hidden="true"></i> {{ p.pedido.nota }}</div>{% endif %}</div>
           <div class="estado">
             {% if p.queda > 0 %}<span class="et poco">Quedan {{ u(p.queda) }}</span>
             <span class="dd"><strong>para ~{{ p.dias }} día{{ 's' if p.dias != 1 }}</strong></span>

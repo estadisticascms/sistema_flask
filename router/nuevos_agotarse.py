@@ -58,4 +58,9 @@ def nuevos_por_agotarse(ultima, limite=5):
                       "queda": queda, "bodegas": donde, "dias": max(round(alcanza), 1) if queda > 0 else 0,
                       "primera_vez": x["codigo"] not in previos})
     filas.sort(key=lambda x: (-x["vendido"], x["descripcion"]))
-    return filas[:limite]
+    filas = filas[:limite]
+    from router.importacion_camino import pedidos_por_producto
+    pedidos = pedidos_por_producto(filas)
+    for x in filas:
+        x["pedido"] = pedidos.get(x["codigo"])
+    return filas

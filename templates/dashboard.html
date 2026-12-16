@@ -469,7 +469,8 @@
             <tbody>
               {% for x in agot.top %}
               <tr>
-                <td class="desc"><strong>{{ x.numero_parte or x.codigo }}</strong> · {{ x.marca }}<div class="small text-muted">{{ x.nombre[:46] }}</div></td>
+                <td class="desc"><strong>{{ x.numero_parte or x.codigo }}</strong> · {{ x.marca }}<div class="small text-muted">{{ x.nombre[:46] }}</div>
+                  {% if x.pedido %}<div class="small fw-semibold" style="color: {{ '#027266' if x.pedido.camino else '#52514e' }}"><i class="bi {{ 'bi-truck' if x.pedido.camino else 'bi-file-earmark-text' }}" aria-hidden="true"></i> {{ x.pedido.nota }}</div>{% endif %}</td>
                 <td class="num">{{ "{:,.0f}".format(x.promedio) }}</td>
                 <td class="num">{{ "{:,.0f}".format([x.disponible, 0]|max) }}</td>
                 <td class="num">{% if x.disponible <= 0 %}<span class="delta-neg">Agotado</span>{% else %}{{ "%.1f"|format(x.cobertura) }} m{% endif %}</td>

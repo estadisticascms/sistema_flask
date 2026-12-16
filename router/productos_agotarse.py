@@ -17,6 +17,7 @@ from utils.db import get_connection
 from router.accesos import requiere_acceso
 from router.sugerido_compras import a_fecha, buscar_equivalentes, en_lotes
 from router.ventas_perdidas import perdidas_por_codigo
+from router.importacion_camino import pedidos_por_producto
 
 productos_agotarse_bp = Blueprint("productos_agotarse", __name__)
 
@@ -182,6 +183,10 @@ def calcular(f):
         quedan = [x for x in filas if not viejo(x)]
         ocultos = len(filas) - len(quedan)
         filas = quedan
+    # Lo que ya está cotizado o viene en camino en pedidos de importación (solo nota; no cambia el sugerido)
+    pedidos = pedidos_por_producto(filas)
+    for x in filas:
+        x["pedido"] = pedidos.get(x["codigo"])
     # Primero lo que se agota antes; a igual cobertura, lo que más se vende
     filas.sort(key=lambda x: (x["cobertura"], -x["promedio"]))
     return filas, {"inicio": inicio, "fin": fin, "ocultos": ocultos}
@@ -209,6 +214,8 @@ def reporte_productos_agotarse():
         menos_un_mes=sum(1 for x in filas if 0 < x["disponible"] and x["cobertura"] < 1),
         unidades=sum(x["sugerido"] for x in filas), costo=sum(x["sugerido"] * x["costo"] for x in filas),
         con_equivalente=sum(1 for x in filas if x["eq_disponible"] > 0),
+        en_camino=sum(1 for x in filas if x["pedido"] and x["pedido"]["camino"]),
+        cotizados=sum(1 for x in filas if x["pedido"] and x["pedido"]["cotizado"] and not x["pedido"]["camino"]),
         por_perdidas=sum(x["sugerido"] - x["sugerido_sin_perdidas"] for x in filas),
     )
 
@@ -302,6 +309,7 @@ def descargar_excel():
                 + [("Prom. mensual", 11), ("Meses con venta", 9), ("Ventas perdidas (unid.)", 10), ("Existencia", 10),
                    ("En NHE", 8), ("Disponible", 10), ("Cobertura (meses)", 10), ("Sugerido sin ventas perdidas", 12),
                    ("Sugerido", 10), ("Último costo C$", 12), ("Costo sugerido C$", 14), ("Última compra", 12), ("Última venta", 12),
+                   ("En camino (unid.)", 10), ("Cotizado (unid.)", 10), ("Pedidos de importación", 45),
                    ("Grupo equiv.", 11), ("Equivalentes", 11), ("Disponible en equivalentes", 13), ("Detalle equivalentes", 60)])
     col = {nombre: i for i, (nombre, _) in enumerate(columnas, start=1)}
     letra = {nombre: get_column_letter(i) for nombre, i in col.items()}
@@ -322,6 +330,8 @@ def descargar_excel():
                    + [round(x["promedio"], 2), x["meses_con_venta"], x["perdidas"] or None, x["existencia"], x["nhe"],
                       x["disponible"], round(x["cobertura"], 2), x["sugerido_sin_perdidas"], x["sugerido"], round(x["costo"], 2),
                       f"={letra['Sugerido']}{n}*{letra['Último costo C$']}{n}", x["ultima_compra"], x["ultima_venta"],
+                      (x["pedido"]["camino"] or None) if x["pedido"] else None, (x["pedido"]["cotizado"] or None) if x["pedido"] else None,
+                      "; ".join(x["pedido"]["ordenes"]) if x["pedido"] else None,
                       x["grupo"], len(x["equivalentes"]) or None, x["eq_disponible"] if x["equivalentes"] else None,
                       "; ".join(f"{e['marca']} {e['codigo']} ({e['numero_parte'] or 's/n'}): disp. {e['disponible']:,.0f}"
                                 for e in x["equivalentes"]) or None])
@@ -338,6 +348,9 @@ def descargar_excel():
         for nombre in ("Última compra", "Última venta"):
             ws.cell(row=n, column=col[nombre]).number_format = "dd/mm/yyyy"
         ws.cell(row=n, column=col["Sugerido"]).font = Font(bold=True)
+        if x["pedido"]:
+            for nombre in ("En camino (unid.)", "Cotizado (unid.)", "Pedidos de importación"):
+                ws.cell(row=n, column=col[nombre]).font = Font(bold=True, color=NARANJA if x["pedido"]["camino"] else "52514E")
         if x["perdidas"]:
             ws.cell(row=n, column=col["Ventas perdidas (unid.)"]).fill = resaltado
     if filas:

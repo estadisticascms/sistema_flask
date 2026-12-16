@@ -25,6 +25,9 @@
   .nivel.agotado { background: #fde8e8; color: #b42318; }
   .nivel.critico { background: #fff1e8; color: #9a3412; }
   .nivel.bajo { background: #fef7e0; color: #854d0e; }
+  /* Pedidos de importación: ya viene en camino (verde) o solo cotizado (gris) */
+  .imp { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: .72rem; font-weight: 700; border-radius: 10px; padding: 1px 8px; }
+  .imp.camino { background: #e6f2f0; color: #027266; } .imp.cot { background: #f0eee9; color: #52514e; }
   .sugerido { font-weight: 700; font-size: .9rem; color: var(--ink); }
   /* Equivalentes (igual que en Sugerido de compras) */
   .btn-eq { border: 1px solid #b7d9d4; background: #fff; border-radius: 6px; padding: .2rem .45rem; font-size: .72rem;
@@ -110,6 +113,8 @@
       <div class="sub">sin existencia disponible</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Menos de 1 mes</div><div class="valor" style="color: #9a3412">{{ "{:,}".format(menos_un_mes) }}</div>
       <div class="sub">se agotan en semanas</div></div></div>
+    {% if en_camino or cotizados %}<div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Ya pedidos</div><div class="valor" style="color: var(--credito)">{{ "{:,}".format(en_camino) }}</div>
+      <div class="sub">en camino{% if cotizados %} · {{ cotizados }} solo cotizados{% endif %}</div></div></div>{% endif %}
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Con equivalente disponible</div><div class="valor" style="color: var(--credito)">{{ "{:,}".format(con_equivalente) }}</div>
       <div class="sub">hay en otra marca o código</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="franja" style="background: var(--contado)"></div>
@@ -139,7 +144,9 @@
         {% set maximo = [x.meses|max, 1]|max %}
         <tr>
           <td class="prod"><div class="desc">{{ x.nombre }}</div>
-            <div class="meta"><strong>{{ x.numero_parte }}</strong> · {{ x.codigo }}{% if x.familia %} · {{ x.familia }}{% if x.subfamilia %} / {{ x.subfamilia }}{% endif %}{% endif %}</div></td>
+            <div class="meta"><strong>{{ x.numero_parte }}</strong> · {{ x.codigo }}{% if x.familia %} · {{ x.familia }}{% if x.subfamilia %} / {{ x.subfamilia }}{% endif %}{% endif %}</div>
+            {% if x.pedido %}{% set pd = x.pedido %}<div><span class="imp {{ 'camino' if pd.camino else 'cot' }}" title="{{ pd.ordenes|join(' · ') }}">
+              <i class="bi {{ 'bi-truck' if pd.camino else 'bi-file-earmark-text' }}" aria-hidden="true"></i> {{ pd.nota }}</span></div>{% endif %}</td>
           <td>{{ x.marca }}</td>
           <td>
             <div class="mini" role="img" aria-label="Ventas por mes: {{ x.meses|map('round', 0)|map('int')|join(', ') }}"
