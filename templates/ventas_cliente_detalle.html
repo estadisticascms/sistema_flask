@@ -37,7 +37,8 @@
       <h5 class="mb-0 mt-1 d-flex align-items-center gap-2">
         {% if c %}<span class="clase {{ c.clase }}" title="{{ clases[c.clase] }}">{{ c.clase }}</span>{% endif %}
         {{ d.cliente }}{% if d.codigo %} <span class="text-muted fs-6 fw-normal">· código {{ d.codigo }}</span>{% endif %}</h5>
-      <div class="small text-muted">{{ filtros_txt }}{% if d.vendedor %} · Vendedor de su última compra: {{ d.vendedor }}{% endif %}</div>
+      <div class="small text-muted">{{ filtros_txt }} · Vendedor asignado: {% if d.vendedor %}<b title="{{ d.vendedor_completo }}">{{ d.vendedor }}</b>{% else %}{{ 'sin asignar en la ficha' if d.con_ficha else 'no está en la tabla de clientes' }}{% endif %}
+        {% if d.vendedor_ultima and d.vendedor_ultima != d.vendedor %} · su última compra la facturó {{ d.vendedor_ultima }}{% endif %}</div>
       {% if c and c.motivo %}<div class="small mt-1" style="color:#9a3412"><i class="bi bi-arrow-down-circle" aria-hidden="true"></i> {{ c.motivo }} (más de {{ dias_tarde }} días después del plazo)</div>{% endif %}
     </div>
   </div>

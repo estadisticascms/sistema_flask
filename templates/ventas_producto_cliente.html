@@ -100,12 +100,16 @@
     </div>
     <div class="form-check form-check-inline small mb-0 ms-2"><input class="form-check-input" type="checkbox" id="solo-bajaron">
       <label class="form-check-label" for="solo-bajaron">Solo los que bajaron por pago</label></div>
+    <select id="filtro-vendedor" class="form-select form-select-sm" style="max-width: 220px" aria-label="Vendedor asignado">
+      <option value="">Todos los vendedores</option>
+      {% for v in abc|map(attribute='vendedor')|unique|sort %}{% if v %}<option>{{ v }}</option>{% endif %}{% endfor %}
+      <option value="__sin">Sin vendedor asignado</option></select>
     <input type="search" id="buscar-cli" class="form-control form-control-sm ms-auto" style="max-width: 260px" placeholder="Buscar cliente, vendedor o marca…" aria-label="Buscar cliente, vendedor o marca">
   </div>
   <div class="card shadow-sm"><div class="table-responsive" style="max-height: 75vh">
     <table class="table table-sm table-hover mb-0 tabla-abc">
       <thead class="table-light"><tr>
-        <th>Clase</th><th>Cliente</th><th class="num">Venta C$</th><th class="num">%</th><th class="num" title="Porcentaje acumulado de la venta">Acum.</th>
+        <th>Clase</th><th>Cliente</th><th title="Vendedor asignado en la ficha del cliente">Vendedor asignado</th><th class="num">Venta C$</th><th class="num">%</th><th class="num" title="Porcentaje acumulado de la venta">Acum.</th>
         <th class="num"><span class="punto co"></span>Contado C$</th><th class="num"><span class="punto cr"></span>Crédito C$</th>
         <th class="num" title="Facturas de contado + de crédito">Facturas</th><th class="num" title="Productos distintos">Prod.</th>
         <th>Marca que más compra</th><th>Otras marcas</th>
@@ -115,10 +119,11 @@
         <th>Último pago</th><th>Última compra</th><th></th></tr></thead>
       <tbody>
         {% for c in abc %}{% set pg = c.pago or {} %}
-        <tr data-clase="{{ c.clase }}" data-bajo="{{ 1 if c.motivo else 0 }}" data-texto="{{ (c.cliente ~ ' ' ~ (c.vendedor or '') ~ ' ' ~ (c.marcas_top|map('first')|join(' ')))|lower }}">
+        <tr data-clase="{{ c.clase }}" data-bajo="{{ 1 if c.motivo else 0 }}" data-vendedor="{{ c.vendedor or '' }}" data-texto="{{ (c.cliente ~ ' ' ~ (c.vendedor or '') ~ ' ' ~ (c.marcas_top|map('first')|join(' ')))|lower }}">
           <td><span class="clase {{ c.clase }}" title="{{ clases[c.clase] }}">{{ c.clase }}</span></td>
-          <td class="text-truncate" style="max-width: 250px" title="{{ c.cliente }}">{{ c.cliente }}{% if c.vendedor %} <span class="text-muted">· {{ c.vendedor }}</span>{% endif %}
+          <td class="text-truncate" style="max-width: 240px" title="{{ c.cliente }}">{{ c.cliente }}
             {% if c.motivo %}<span class="motivo"><i class="bi bi-arrow-down-circle" aria-hidden="true"></i> {{ c.motivo }}</span>{% endif %}</td>
+          <td title="{{ c.vendedor_completo or ('La ficha del cliente no tiene vendedor' if c.con_ficha else 'No está en la tabla de clientes') }}">{% if c.vendedor %}{{ c.vendedor }}{% else %}<span class="text-muted">{{ 'Sin asignar' if c.con_ficha else 'Sin ficha' }}</span>{% endif %}</td>
           <td class="num fw-semibold">{{ n(c.venta, 2) }}</td><td class="num">{{ "%.1f"|format(c.pct) }}</td><td class="num text-muted">{{ "%.1f"|format(c.pct_acum) }}</td>
           <td class="num" title="{{ '%.0f'|format(100 - c.pct_credito) }}% de su compra">{{ n(c.contado, 2) if c.contado else '' }}</td>
           <td class="num" title="{{ '%.0f'|format(c.pct_credito) }}% de su compra">{{ n(c.credito, 2) if c.credito else '' }}</td>
@@ -171,12 +176,16 @@
   const filas = [...document.querySelectorAll('.tabla-abc tbody tr')];
   if (filas.length) {
     let clase = '';
+    const vendedor = document.getElementById('filtro-vendedor');
+    vendedor.addEventListener('change', () => aplicar());
     const bajaron = document.getElementById('solo-bajaron'), buscar = document.getElementById('buscar-cli'), conteo = document.getElementById('conteo-abc');
     const aplicar = () => {
       const q = buscar.value.trim().toLowerCase();
       let v = 0;
       filas.forEach(tr => {
-        const ok = (!clase || tr.dataset.clase === clase) && (!bajaron.checked || tr.dataset.bajo === '1') && (!q || tr.dataset.texto.includes(q));
+        const vend = vendedor.value;
+        const ok = (!clase || tr.dataset.clase === clase) && (!bajaron.checked || tr.dataset.bajo === '1') && (!q || tr.dataset.texto.includes(q))
+          && (!vend || (vend === '__sin' ? !tr.dataset.vendedor : tr.dataset.vendedor === vend));
         tr.classList.toggle('d-none', !ok); v += ok;
       });
       document.querySelectorAll('.filtro-clase').forEach(b => b.classList.toggle('active', b.dataset.clase === clase));

@@ -10,6 +10,8 @@ y cómo pagan (crédito). Cada cliente tiene un botón para ver su detalle (marc
   Días de pago = promedio ponderado por monto; «a tiempo» = pagado dentro del plazo + 5 días de gracia.
   Plazo = términos de la ficha del cliente; si no tiene, el plazo más usado en sus facturas de crédito del período.
   Si el cliente paga en promedio más de 30 días después de su plazo, baja una clase (A → B, B → C) y se anota el motivo.
+- Vendedor = el asignado en la ficha del cliente (tabla clientes). La tabla no tiene el código de cliente de las ventas, así que
+  se une por nombre (el más reciente y los otros con que se le ha facturado; también ignorando la Ñ o tildes mal grabadas).
 - Código de cliente 0 = venta de contado a cliente sin ficha (nombre escrito): se separa por nombre.
 - Lo calculado se guarda unos minutos por combinación de filtros (las ventas no cambian a cada rato)."""
 import io
@@ -193,14 +195,29 @@ def es_credito(valor):
     return (valor or "").strip().upper().startswith("CRED")
 
 
+def clave_suelta(nombre):
+    """Solo letras A-Z y números: une nombres con la Ñ o tildes mal grabadas («COMPA�IA» = «COMPAÑIA»)."""
+    return re.sub(r"[^A-Z0-9]", "", (nombre or "").upper())
+
+
 def leer_fichas(cursor):
+    """Fichas de la tabla clientes por nombre (la tabla no tiene el código de cliente de las ventas); la activa gana."""
     cursor.execute("SELECT nombre, estado, terminos_pago, vendedor FROM clientes")
     fichas = {}
     for nombre, estado, terminos, vendedor in cursor.fetchall():
-        k = clave(nombre)
-        if k and (k not in fichas or estado == "Activo"):
-            fichas[k] = {"plazo": plazo_de(terminos), "terminos": terminos, "vendedor": vendedor}
+        ficha = {"plazo": plazo_de(terminos), "terminos": terminos, "vendedor": (vendedor or "").strip(), "activo": estado == "Activo"}
+        for k in (clave(nombre), "~" + clave_suelta(nombre)):
+            if k not in ("", "~") and (k not in fichas or estado == "Activo"):
+                fichas[k] = ficha
     return fichas
+
+
+def ficha_de(fichas, nombres):
+    """Ficha del cliente: por el nombre más reciente primero y luego por los otros nombres con que se le ha facturado."""
+    for k in [clave(n) for n in nombres] + ["~" + clave_suelta(n) for n in nombres]:
+        if k in fichas:
+            return fichas[k]
+    return {}
 
 
 def leer_pagos(cursor, desde, nombre=None):
@@ -269,7 +286,7 @@ def _calcular(f):
         if c is None:
             c = clientes[cid] = {"id": cid, "codigo": cid if isinstance(cid, int) else None, "cliente": (cliente or "(sin nombre)").strip(),
                                  "venta": 0.0, "unidades": 0.0, "credito": 0.0, "facturas": set(), "fact_credito": set(), "productos": set(),
-                                 "marcas": {}, "plazos": {}, "ultima": fch, "vendedor": "", "_fv": ""}
+                                 "marcas": {}, "plazos": {}, "ultima": fch, "nombres": set(), "_fv": ""}
         c["venta"] += monto; c["unidades"] += cant
         c["facturas"].add((tipo, factura)); c["productos"].add(codigo)
         m = (marca or "").strip() or "Sin marca"
@@ -282,9 +299,10 @@ def _calcular(f):
                 factura_de[num] = cid if factura_de.get(num, cid) == cid else None     # mismo número en dos clientes: no se usa
             if plazo is not None:
                 c["plazos"].setdefault(int(plazo), set()).add((tipo, factura))
+        if cliente:
+            c["nombres"].add(cliente.strip())
         if fch >= c["_fv"]:
-            c["_fv"], c["vendedor"] = fch, vendedor_corto(vendedor) or c["vendedor"]
-            c["cliente"] = (cliente or c["cliente"]).strip()      # el nombre más reciente
+            c["_fv"], c["cliente"] = fch, (cliente or c["cliente"]).strip()      # el nombre más reciente
         c["ultima"] = max(c["ultima"], fch)
 
     # Pagos de cada cliente: por número de factura (sus facturas de crédito del período); los de facturas anteriores, por nombre
@@ -318,11 +336,16 @@ def _calcular(f):
         c["pct_credito"] = c["credito"] / c["venta"] * 100 if c["venta"] else 0
         c["ultima"] = date.fromisoformat(c["ultima"])
         c.pop("_fv")
+        # Vendedor = el asignado en la ficha del cliente (tabla clientes), no el de las facturas
+        ficha = ficha_de(fichas, [c["cliente"]] + sorted(c.pop("nombres") - {c["cliente"]}))
+        c["vendedor"] = vendedor_corto(ficha.get("vendedor"))
+        c["vendedor_completo"] = ficha.get("vendedor") or ""
+        c["con_ficha"] = bool(ficha)
         plazos = {k: len(v) for k, v in c.pop("plazos").items()}
         # Pagos (solo clientes con ventas a crédito en el período)
         c["pago"], c["clase"], c["motivo"] = None, c["clase_venta"], ""
         if c["credito"] > 0:
-            plazo = fichas.get(clave(c["cliente"]), {}).get("plazo")
+            plazo = ficha.get("plazo")
             estimado = not plazo
             plazo = plazo or plazo_mas_usado(plazos)
             c["pago"] = resumen_pagos(pagos_por_cliente.get(c["id"], []), plazo) or {"plazo": plazo, "dias": None}
@@ -442,7 +465,7 @@ def detalle_cliente(f, cid):
     for x in lista_facturas:
         x["fecha"] = date.fromisoformat(x["fecha"])
     credito = sum(x["venta"] for x in lista_facturas if x["credito"])
-    ficha = fichas.get(clave(nombre), {})
+    ficha = ficha_de(fichas, [nombre] + sorted({(v[0] or "").strip() for v in ventas if v[0]} - {nombre}))
     usados = {}
     for x in lista_facturas:
         if x["credito"] and x["plazo"] is not None:
@@ -452,7 +475,8 @@ def detalle_cliente(f, cid):
             "unidades": sum(p["unidades"] for p in productos.values()), "credito": credito, "contado": venta - credito,
             "n_fact_credito": sum(1 for x in lista_facturas if x["credito"]), "n_fact_contado": sum(1 for x in lista_facturas if not x["credito"]),
             "pct_credito": credito / venta * 100 if venta else 0, "terminos": ficha.get("terminos"),
-            "vendedor": lista_facturas[0]["vendedor"] if lista_facturas else "",
+            "vendedor": vendedor_corto(ficha.get("vendedor")), "vendedor_completo": ficha.get("vendedor") or "", "con_ficha": bool(ficha),
+            "vendedor_ultima": lista_facturas[0]["vendedor"] if lista_facturas else "",
             "marcas": sorted(marcas.values(), key=lambda x: -x["venta"]),
             "productos": sorted(productos.values(), key=lambda x: (-x["venta"], x["codigo"])),
             "meses": lista_meses, "facturas": lista_facturas, "plazo": plazo, "plazo_estimado": not ficha.get("plazo"),
@@ -539,7 +563,7 @@ def excel():
     ws = wb.active
     ws.title = "Clientes A B C"
     titulo(ws, "Grupo Comersa · Clientes A, B y C")
-    cols = [("Clase", 7), ("Clase por venta", 8), ("Motivo del cambio", 40), ("Código cliente", 10), ("Cliente", 36), ("Vendedor", 16),
+    cols = [("Clase", 7), ("Clase por venta", 8), ("Motivo del cambio", 40), ("Código cliente", 10), ("Cliente", 36), ("Vendedor asignado", 16),
             ("Venta C$", 14), ("% de la venta", 9), ("% acumulado", 9), ("Venta de contado C$", 14), ("Venta a crédito C$", 14),
             ("% a crédito", 9), ("Facturas de contado", 9), ("Facturas de crédito", 9), ("Unidades", 10), ("Productos distintos", 10), ("Marca que más compra", 18), ("Venta en esa marca C$", 14),
             ("% de su compra", 9), ("2ª marca", 18), ("3ª marca", 18), ("Marcas distintas", 9), ("Plazo (días)", 8),
@@ -550,7 +574,8 @@ def excel():
     for n, c in enumerate(abc, start=6):
         mt, pg = c["marcas_top"], c["pago"] or {}
         otra = lambda j: f"{mt[j][0]} ({mt[j][2]:.0f}%)" if len(mt) > j else None
-        escribir(ws, n, [c["clase"], c["clase_venta"], c["motivo"] or None, c["codigo"], c["cliente"], c["vendedor"] or None,
+        escribir(ws, n, [c["clase"], c["clase_venta"], c["motivo"] or None, c["codigo"], c["cliente"],
+                         c["vendedor"] or ("Sin asignar" if c["con_ficha"] else "Sin ficha"),
                          round(c["venta"], 2), c["pct"] / 100, c["pct_acum"] / 100, round(c["contado"], 2) or None, round(c["credito"], 2) or None,
                          c["pct_credito"] / 100, c["n_fact_contado"] or None, c["n_fact_credito"] or None, c["unidades"], c["n_productos"],
                          mt[0][0] if mt else None, round(mt[0][1], 2) if mt else None, mt[0][2] / 100 if mt else None,
@@ -577,13 +602,13 @@ def excel():
     # Hoja 2: todas las marcas de cada cliente
     hm = wb.create_sheet("Marcas por cliente")
     titulo(hm, "Grupo Comersa · Marcas que compra cada cliente")
-    cols_m = [("Clase", 7), ("Código cliente", 10), ("Cliente", 36), ("Vendedor", 16), ("Marca", 20), ("Venta C$", 14), ("% de su compra", 9),
+    cols_m = [("Clase", 7), ("Código cliente", 10), ("Cliente", 36), ("Vendedor asignado", 16), ("Marca", 20), ("Venta C$", 14), ("% de su compra", 9),
               ("Puesto", 7)]
     encabezar(hm, 5, cols_m)
     n = 6
     for c in abc:
         for puesto, (m, v) in enumerate(sorted(c["marcas"].items(), key=lambda x: (-x[1], x[0])), start=1):
-            escribir(hm, n, [c["clase"], c["codigo"], c["cliente"], c["vendedor"] or None, m, round(v, 2), v / c["venta"] if c["venta"] else None, puesto],
+            escribir(hm, n, [c["clase"], c["codigo"], c["cliente"], c["vendedor"] or ("Sin asignar" if c["con_ficha"] else "Sin ficha"), m, round(v, 2), v / c["venta"] if c["venta"] else None, puesto],
                      {6: "#,##0.00", 7: "0.0%"})
             pintar_clase(hm.cell(row=n, column=1), c["clase"])
             n += 1
