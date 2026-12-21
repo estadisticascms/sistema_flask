@@ -273,7 +273,10 @@ def reporte_ventas_bodega():
         r["vs_promedio"] = (unidades_dia / r["promedio"] - 1) * 100 if r["promedio"] and unidades_dia else None
         # Mercadería nueva agotada o por agotarse: siempre a la última fecha cargada (la existencia es la actual)
         from router.nuevos_agotarse import DIAS_NUEVO, MIN_CLIENTES, nuevos_por_agotarse   # aquí: esa cadena de módulos importa de este
-        r["nuevos"] = en_cache(("nuevos_agotarse", f["ultima"]), lambda: nuevos_por_agotarse(f["ultima"]), 120)
+        ocultar = request.values.get("ocultar_pedidos") == "1"     # quitar los ya pedidos para dar lugar a los que no se han pedido
+        r["nuevos"], r["nuevos_ocultos"] = en_cache(("nuevos_agotarse", f["ultima"], ocultar),
+                                                    lambda: nuevos_por_agotarse(f["ultima"], ocultar_pedidos=ocultar), 120)
+        r["ocultar_pedidos"] = ocultar
         r["nuevos_dias"], r["nuevos_clientes"], r["nuevos_al"] = DIAS_NUEVO, MIN_CLIENTES, f["ultima"]
         return render_template("ventas_bodega_dia.html", dia=dia, anterior=anterior, siguiente=siguiente, r=r)
     datos = obtener_ventas_bodega(f)

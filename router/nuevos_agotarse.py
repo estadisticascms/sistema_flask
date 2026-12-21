@@ -4,7 +4,9 @@ Nueva = ingresó por orden de compra en los últimos DIAS_NUEVO días. De esos p
 - ya no tienen existencia, o vendieron al menos la mitad de lo disponible (existencia previa + ingreso) y, al ritmo de
   venta desde el ingreso, lo que queda alcanza para menos de DIAS_COBERTURA días;
 - los compraron al menos MIN_CLIENTES clientes distintos (si no, normalmente es mercadería traída por encargo).
-Se ordenan por unidades vendidas desde el ingreso. La existencia no cuenta las bodegas de EXCLUIDAS."""
+Se ordenan por unidades vendidas desde el ingreso. La existencia no cuenta las bodegas de EXCLUIDAS.
+Con ocultar_pedidos se quitan los que ya están pedidos (pedido de importación en estado Pedido, En producción, En tránsito o
+En aduana) para dar lugar a los que aún no se han pedido; los que solo están cotizados se siguen mostrando."""
 from datetime import timedelta
 
 from utils.db import get_connection
@@ -19,13 +21,14 @@ DIAS_RITMO_MIN = 7     # con menos días desde el ingreso el ritmo saldría infl
 EXCLUIDAS = ("NHE", "EJERCITO", "PUBLICIDAD")   # faltantes o mercadería que no está disponible para la venta
 
 
-def nuevos_por_agotarse(ultima, limite=5):
-    """ultima = último día con ventas cargadas. La existencia es la actual."""
+def nuevos_por_agotarse(ultima, limite=5, ocultar_pedidos=False):
+    """ultima = último día con ventas cargadas. La existencia es la actual.
+    Devuelve (productos, cuántos se ocultaron por estar ya pedidos)."""
     lineas = calcular({"desde": ultima - timedelta(days=DIAS_NUEVO), "hasta": ultima, "proveedor": "", "marca": "", "q": "",
                        "meses_antes": 6})
     lineas = [x for x in lineas if x["vendido"] > 0 and x["clientes"] >= MIN_CLIENTES]
     if not lineas:
-        return []
+        return [], 0
 
     codigos = {x["codigo"] for x in lineas}
     conn = get_connection()
@@ -58,9 +61,12 @@ def nuevos_por_agotarse(ultima, limite=5):
                       "queda": queda, "bodegas": donde, "dias": max(round(alcanza), 1) if queda > 0 else 0,
                       "primera_vez": x["codigo"] not in previos})
     filas.sort(key=lambda x: (-x["vendido"], x["descripcion"]))
-    filas = filas[:limite]
     from router.importacion_camino import pedidos_por_producto
     pedidos = pedidos_por_producto(filas)
     for x in filas:
         x["pedido"] = pedidos.get(x["codigo"])
-    return filas
+    ocultos = 0
+    if ocultar_pedidos:
+        quedan = [x for x in filas if not (x["pedido"] and x["pedido"]["camino"] > 0)]
+        ocultos, filas = len(filas) - len(quedan), quedan
+    return filas[:limite], ocultos

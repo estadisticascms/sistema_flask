@@ -92,10 +92,13 @@
   <form method="get" class="controles d-flex flex-wrap align-items-end gap-2">
     <div><label class="form-label small mb-0" for="dia">Día</label>
       <div class="input-group input-group-sm">
-        <a class="btn btn-outline-secondary {{ 'disabled' if not anterior }}" href="{{ url_for('ventas_bodega.reporte_ventas_bodega', dia=anterior) if anterior else '#' }}" aria-label="Día anterior con ventas"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+        <a class="btn btn-outline-secondary {{ 'disabled' if not anterior }}" href="{{ url_for('ventas_bodega.reporte_ventas_bodega', dia=anterior, ocultar_pedidos=1 if r.ocultar_pedidos else none) if anterior else '#' }}" aria-label="Día anterior con ventas"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
         <input type="date" id="dia" name="dia" value="{{ dia.isoformat() }}" class="form-control" onchange="this.form.submit()">
-        <a class="btn btn-outline-secondary {{ 'disabled' if not siguiente }}" href="{{ url_for('ventas_bodega.reporte_ventas_bodega', dia=siguiente) if siguiente else '#' }}" aria-label="Día siguiente con ventas"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+        <a class="btn btn-outline-secondary {{ 'disabled' if not siguiente }}" href="{{ url_for('ventas_bodega.reporte_ventas_bodega', dia=siguiente, ocultar_pedidos=1 if r.ocultar_pedidos else none) if siguiente else '#' }}" aria-label="Día siguiente con ventas"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
       </div></div>
+    <div class="form-check form-switch small mb-1" title="Quita de «¡Mercadería por agotarse!» los productos que ya tienen pedido de importación (pedido, en producción, en tránsito o en aduana) para que salgan los que aún no se han pedido">
+      <input class="form-check-input" type="checkbox" role="switch" id="ocultar_pedidos" name="ocultar_pedidos" value="1" {{ 'checked' if r.ocultar_pedidos }} onchange="this.form.submit()">
+      <label class="form-check-label" for="ocultar_pedidos">Ocultar los ya pedidos</label></div>
     <div class="ms-auto d-flex flex-wrap gap-2">
       <button type="button" id="btnWhatsapp" class="btn btn-success btn-sm" title="En partes que WhatsApp no reduce: se ven nítidas"><i class="bi bi-whatsapp" aria-hidden="true"></i> Imagen para WhatsApp</button>
       <button type="button" id="btnImagen" class="btn btn-outline-success btn-sm" title="Una sola imagen en alta resolución: enviarla en HD o como documento"><i class="bi bi-image" aria-hidden="true"></i> Imagen completa HD</button>
@@ -134,7 +137,7 @@
             {% else %}<span class="et cero">AGOTADO</span>{% endif %}</div>
         </div>
         {% endfor %}
-        <div class="nota">Comprados por {{ r.nuevos_clientes }} clientes o más, por unidades vendidas desde el ingreso. «Quedan» = existencia actual; días al ritmo de venta desde el ingreso.</div>
+        <div class="nota">{% if r.nuevos_ocultos %}<strong>No se muestran {{ r.nuevos_ocultos }} producto{{ 's' if r.nuevos_ocultos != 1 }} que ya está{{ 'n' if r.nuevos_ocultos != 1 }} pedido{{ 's' if r.nuevos_ocultos != 1 }} (en producción o en camino).</strong> {% endif %}Comprados por {{ r.nuevos_clientes }} clientes o más, por unidades vendidas desde el ingreso. «Quedan» = existencia actual; días al ritmo de venta desde el ingreso.</div>
       </div>
       {% endif %}
 
