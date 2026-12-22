@@ -13,6 +13,7 @@ from router.accesos import requiere_acceso
 from router.dashboard import ultima_fecha_con_ventas
 from router.ventas_bodegas import en_cache
 from router.ventas_vendedor import rangos_rapidos
+from router.ventas_producto_cliente import es_credito, ficha_de, leer_fichas
 
 top_clientes_marca_bp = Blueprint("top_clientes_marca", __name__)
 
@@ -64,9 +65,9 @@ def calcular(f):
         # Una sola lectura de ventas_por_producto (no tiene índices); se agrupa por cliente, vendedor y mes
         cursor.execute(f"""
             SELECT `Cod. CLiente`, TRIM(Cliente), TRIM(Vendedor), LEFT(Fecha, 7), SUM(`Sub-Total 2`),
-                   SUM(`Cantidad Vendida`), COUNT(DISTINCT `No. Factura`), MAX(Fecha)
+                   SUM(`Cantidad Vendida`), COUNT(DISTINCT `No. Factura`), MAX(Fecha), `Contado/Credito`
             FROM ventas_por_producto WHERE {' AND '.join(where)}
-            GROUP BY `Cod. CLiente`, TRIM(Cliente), TRIM(Vendedor), LEFT(Fecha, 7)
+            GROUP BY `Cod. CLiente`, TRIM(Cliente), TRIM(Vendedor), LEFT(Fecha, 7), `Contado/Credito`
         """, params)
         filas = cursor.fetchall()
     finally:
@@ -74,13 +75,19 @@ def calcular(f):
         conn.close()
 
     clientes = {}
-    for cod, nombre, vendedor, mes, monto, unidades, facturas, ultima in filas:
+    for cod, nombre, vendedor, mes, monto, unidades, facturas, ultima, tipo in filas:
         clave = cod if cod not in (None, "", 0) else nombre
         c = clientes.setdefault(clave, {"codigo": cod, "cliente": nombre, "meses": {}, "total": 0.0, "unidades": 0.0,
-                                        "facturas": 0, "vendedores": {}, "ultima": None})
+                                        "facturas": 0, "vendedores": {}, "ultima": None, "nombres": set(),
+                                        "contado_mes": {}, "credito_mes": {}, "contado": 0.0, "credito": 0.0})
         monto = float(monto or 0)
         c["meses"][mes] = c["meses"].get(mes, 0.0) + monto
         c["total"] += monto
+        if nombre:
+            c["nombres"].add(nombre)
+        lado = "credito" if es_credito(tipo) else "contado"
+        c[lado + "_mes"][mes] = c[lado + "_mes"].get(mes, 0.0) + monto
+        c[lado] += monto
         c["unidades"] += float(unidades or 0)
         c["facturas"] += int(facturas or 0)
         if vendedor:
@@ -138,6 +145,89 @@ def reporte():
                            rangos=rangos_rapidos(f["ultima"]))
 
 
+def fichas_clientes():
+    """Fichas de la tabla clientes (departamento, municipio y dirección), unidas por nombre como en Clientes A, B y C."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        return leer_fichas(cursor)
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def hoja_contado_credito(wb, f, d, marcas):
+    """Hoja con la venta de cada cliente separada en contado y crédito por mes, con departamento y dirección de su ficha."""
+    ws = wb.create_sheet("Contado y crédito por mes")
+    fichas = fichas_clientes()
+    ws["A1"] = f"Top de clientes · {marcas} · contado y crédito por mes"
+    ws["A1"].font = Font(bold=True, size=14, color=VERDE)
+    ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA, sin facturas anuladas · "
+                "Departamento, municipio y dirección de la ficha del cliente (tabla clientes, unida por nombre)")
+    ws["A2"].font = Font(size=9, color="52514E")
+    fijas = [("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Departamento", 16), ("Municipio", 16), ("Dirección", 45),
+             ("Vendedor", 28), ("Otros vendedores", 28)]
+    finales = [("Total contado C$", 14), ("Total crédito C$", 14), ("Total C$", 14), ("% de la marca", 10),
+               ("Facturas", 9), ("Última compra", 12)]
+    f1, f2 = 4, 5   # fila del mes y fila de contado / crédito
+    blanco = Font(bold=True, color="FFFFFF")
+    centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    def encabezado(fila, col, texto, color, ancho=None):
+        c = ws.cell(row=fila, column=col, value=texto)
+        c.font, c.alignment, c.fill = blanco, centro, PatternFill("solid", fgColor=color)
+        if ancho:
+            ws.column_dimensions[get_column_letter(col)].width = ancho
+
+    col = 1
+    for nombre, ancho in fijas:
+        encabezado(f1, col, nombre, VERDE, ancho)
+        encabezado(f2, col, None, VERDE)
+        ws.merge_cells(start_row=f1, start_column=col, end_row=f2, end_column=col)
+        col += 1
+    primera_mes = col
+    for _, etiqueta in d["meses"]:
+        encabezado(f1, col, etiqueta, "52514E")
+        ws.merge_cells(start_row=f1, start_column=col, end_row=f1, end_column=col + 1)
+        encabezado(f2, col, "Contado", NARANJA, 12)
+        encabezado(f2, col + 1, "Crédito", VERDE, 12)
+        col += 2
+    col_finales = col
+    for nombre, ancho in finales:
+        color = NARANJA if "contado" in nombre else VERDE
+        encabezado(f1, col, nombre, color, ancho)
+        encabezado(f2, col, None, color)
+        ws.merge_cells(start_row=f1, start_column=col, end_row=f2, end_column=col)
+        col += 1
+    ultima_col = col - 1
+
+    for n, c in enumerate(d["clientes"], start=f2 + 1):
+        ficha = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
+        valores = [c["posicion"], c["codigo"], c["cliente"], ficha.get("departamento") or None,
+                   ficha.get("municipio") or None, ficha.get("direccion") or None, c["vendedor"], ", ".join(c["otros_vendedores"]) or None]
+        for m, _ in d["meses"]:
+            valores += [round(c["contado_mes"].get(m, 0), 2) or None, round(c["credito_mes"].get(m, 0), 2) or None]
+        valores += [round(c["contado"], 2), round(c["credito"], 2), round(c["total"], 2), c["pct"] / 100, c["facturas"],
+                    datetime.strptime(c["ultima"], "%Y-%m-%d").date() if c["ultima"] else None]
+        for i, v in enumerate(valores, start=1):
+            ws.cell(row=n, column=i, value=v)
+        for i in range(primera_mes, col_finales + 3):
+            ws.cell(row=n, column=i).number_format = "#,##0.00"
+        ws.cell(row=n, column=col_finales + 2).font = Font(bold=True)
+        ws.cell(row=n, column=col_finales + 3).number_format = "0.0%"
+        ws.cell(row=n, column=col_finales + 5).number_format = "dd/mm/yyyy"
+    if d["clientes"]:
+        tot = f2 + len(d["clientes"]) + 1
+        ws.cell(row=tot, column=3, value=f"TOTAL ({len(d['clientes'])} clientes)").font = Font(bold=True)
+        for i in list(range(primera_mes, col_finales + 3)) + [col_finales + 4]:
+            l = get_column_letter(i)
+            c = ws.cell(row=tot, column=i, value=f"=SUM({l}{f2 + 1}:{l}{tot - 1})")
+            c.font = Font(bold=True)
+            c.number_format = "#,##0.00" if i < col_finales + 3 else "#,##0"
+    ws.freeze_panes = ws.cell(row=f2 + 1, column=4)
+    ws.auto_filter.ref = f"A{f2}:{get_column_letter(ultima_col)}{f2 + max(len(d['clientes']), 1)}"
+
+
 @top_clientes_marca_bp.route("/top_clientes_marca/excel")
 @requiere_acceso("top_clientes_marca")
 def descargar_excel():
@@ -188,6 +278,7 @@ def descargar_excel():
         ws.cell(row=tot + 1, column=col_total, value=round(d["total_marca"], 2)).number_format = "#,##0.00"
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
     ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(d['clientes']), 1)}"
+    hoja_contado_credito(wb, f, d, marcas)
     salida = io.BytesIO()
     wb.save(salida)
     salida.seek(0)
