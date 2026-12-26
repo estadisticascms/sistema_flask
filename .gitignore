@@ -5,3 +5,6 @@ __pycache__/
 
 # Archivos temporales de cargas y revisiones (la app crea la carpeta al arrancar)
 uploads/
+
+# Bitácora del servidor (iniciar_sistema.bat)
+logs/

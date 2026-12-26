@@ -176,7 +176,7 @@
         <i class="bi bi-tools ico" aria-hidden="true"></i>
         <div class="flex-grow-1">
           <div class="e">Trabajos de taller del día</div>
-          {% if armados.pendiente %}<div class="linea"><span class="txt">Pendiente de cargar</span></div>
+          {% if armados.pendiente %}<div class="linea"><span class="txt">No hubo trabajos de taller</span></div>
           {% else %}
           <div class="linea"><span class="num">{{ cant(armados.dia) }}</span><span class="txt">{{ nombre('manguera', armados.dia) }}</span>
             {% if armados.dia %}<small>en {{ armados.facturas }} factura{{ 's' if armados.facturas != 1 }} · <span style="color: #027266">Cr {{ cant(armados.credito) }}</span> · <span style="color: #c2410c">Co {{ cant(armados.contado) }}</span></small>{% endif %}</div>
