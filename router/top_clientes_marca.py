@@ -165,7 +165,7 @@ def hoja_contado_credito(wb, f, d, marcas):
     ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA, sin facturas anuladas · "
                 "Departamento, municipio y dirección de la ficha del cliente (tabla clientes, unida por nombre)")
     ws["A2"].font = Font(size=9, color="52514E")
-    fijas = [("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Departamento", 16), ("Municipio", 16), ("Dirección", 45),
+    fijas = [("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("En tabla clientes", 12), ("Departamento", 16), ("Municipio", 16), ("Dirección", 45),
              ("Vendedor", 28), ("Otros vendedores", 28)]
     finales = [("Total contado C$", 14), ("Total crédito C$", 14), ("Total C$", 14), ("% de la marca", 10),
                ("Facturas", 9), ("Última compra", 12)]
@@ -201,9 +201,15 @@ def hoja_contado_credito(wb, f, d, marcas):
         col += 1
     ultima_col = col - 1
 
+    conteo = {}
     for n, c in enumerate(d["clientes"], start=f2 + 1):
         ficha = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
-        valores = [c["posicion"], c["codigo"], c["cliente"], ficha.get("departamento") or None,
+        if not ficha:
+            en_tabla, relleno, letra = "No", "FFE8DA", NARANJA
+        else:
+            en_tabla, relleno, letra = ("Sí", "E3F3F1", VERDE) if ficha.get("activo") else ("Sí (inactivo)", "ECEAE4", "52514E")
+        conteo[en_tabla] = conteo.get(en_tabla, 0) + 1
+        valores = [c["posicion"], c["codigo"], c["cliente"], en_tabla, ficha.get("departamento") or None,
                    ficha.get("municipio") or None, ficha.get("direccion") or None, c["vendedor"], ", ".join(c["otros_vendedores"]) or None]
         for m, _ in d["meses"]:
             valores += [round(c["contado_mes"].get(m, 0), 2) or None, round(c["credito_mes"].get(m, 0), 2) or None]
@@ -211,12 +217,19 @@ def hoja_contado_credito(wb, f, d, marcas):
                     datetime.strptime(c["ultima"], "%Y-%m-%d").date() if c["ultima"] else None]
         for i, v in enumerate(valores, start=1):
             ws.cell(row=n, column=i, value=v)
+        celda = ws.cell(row=n, column=4)
+        celda.fill, celda.font = PatternFill("solid", fgColor=relleno), Font(bold=True, color=letra)
+        celda.alignment = Alignment(horizontal="center")
         for i in range(primera_mes, col_finales + 3):
             ws.cell(row=n, column=i).number_format = "#,##0.00"
         ws.cell(row=n, column=col_finales + 2).font = Font(bold=True)
         ws.cell(row=n, column=col_finales + 3).number_format = "0.0%"
         ws.cell(row=n, column=col_finales + 5).number_format = "dd/mm/yyyy"
     if d["clientes"]:
+        partes = [f"{conteo[k]} {t}" for k, t in (("Sí", "creados en la tabla clientes"), ("Sí (inactivo)", "creados pero inactivos"),
+                                                  ("No", "NO creados en la tabla clientes")) if conteo.get(k)]
+        ws["A3"] = f"De {len(d['clientes'])} clientes: " + " · ".join(partes) + " (unidos por nombre)"
+        ws["A3"].font = Font(size=10, bold=True, color="52514E")
         tot = f2 + len(d["clientes"]) + 1
         ws.cell(row=tot, column=3, value=f"TOTAL ({len(d['clientes'])} clientes)").font = Font(bold=True)
         for i in list(range(primera_mes, col_finales + 3)) + [col_finales + 4]:
