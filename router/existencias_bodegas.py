@@ -159,7 +159,8 @@ def compras_ventas_precios(codigos, tc):
                                         "AND tipo_transaccion = 'AJUSTE ENTRADA' GROUP BY codigo_producto", sin_compra)) if sin_compra else {}
         ventas = dict(en_lotes(cursor, "SELECT codigo_producto, MAX(fecha) FROM transacciones_inventario WHERE codigo_producto IN ({IN}) "
                                        "AND tipo_transaccion = 'SALIDA' GROUP BY codigo_producto", codigos))
-        precios = {r[0]: r for r in en_lotes(cursor, "SELECT `Codigo Producto`, Moneda, `Precio 1`, `Precio 2`, `Precio 3`, `Precio 4` "
+        precios = {r[0]: r for r in en_lotes(cursor, "SELECT `Codigo Producto`, Moneda, `Precio 1`, `Precio 2`, `Precio 3`, `Precio 4`, "
+                                                     "`Costo Promedio`, `Ultimo Costo`, `Codigo SAC` "
                                                      "FROM catalogo_productos WHERE `Codigo Producto` IN ({IN})", codigos)}
     finally:
         cursor.close()
@@ -174,14 +175,18 @@ def compras_ventas_precios(codigos, tc):
         factor = tc if p and (p[1] or "U$") != "C$" else 1.0
         datos[c] = {"ultima_compra": a_fecha(compra) if compra else None, "origen_compra": origen if compra else None,
                     "ultima_venta": a_fecha(ventas[c]) if ventas.get(c) else None,
-                    "precios": [float(v or 0) * factor or None for v in p[2:6]] if p else [None] * 4}
+                    "precios": [float(v or 0) * factor or None for v in p[2:6]] if p else [None] * 4,
+                    # costos del catálogo (en C$ aunque la moneda del producto sea U$) y código SAC (arancel)
+                    "costo_promedio": float(p[6] or 0) or None if p else None, "ultimo_costo": float(p[7] or 0) or None if p else None,
+                    "sac": (str(p[8]).strip() or None) if p and p[8] is not None else None}
     return datos
 
 
 def agregar_compras_ventas_precios(filas, tc):
     extra = compras_ventas_precios([x["codigo"] for x in filas], tc)
     for x in filas:
-        x.update(extra.get(x["codigo"]) or {"ultima_compra": None, "origen_compra": None, "ultima_venta": None, "precios": [None] * 4})
+        x.update(extra.get(x["codigo"]) or {"ultima_compra": None, "origen_compra": None, "ultima_venta": None, "precios": [None] * 4,
+                                           "costo_promedio": None, "ultimo_costo": None, "sac": None})
     return filas
 
 
@@ -357,7 +362,8 @@ def excel():
                          ("Familia", 22), ("Subfamilia", 24), ("Unidad", 8), ("Bodegas", 44), ("Existencia", 11), ("Costo unitario C$", 14),
                          ("Costo total C$", 16), ("Última compra", 12), ("Origen", 14), ("Última venta", 12),
                          ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12),
-                         ("Valor total a Precio 1 C$", 17), ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11)])
+                         ("Valor total a Precio 1 C$", 17), ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11),
+                         ("Costo promedio C$ (catálogo)", 14), ("Último costo C$ (catálogo)", 14), ("Código SAC", 18)])
     clase, equivalencias = clasificacion()
     equivalentes = equivalentes_catalogo(f["tc"])
     for n, x in enumerate(filas, start=ft + 1):
@@ -382,6 +388,15 @@ def excel():
         c.font = Font(bold=True, color={"se_vende": VERDE, "lento": "854D0E", "muy_lento": "9A3412", "sin_venta": "B42318"}[x["rotacion"]])
         ws.cell(row=n, column=24, value=round(x["meses_existencia"], 1) if x["meses_existencia"] is not None else None).number_format = "#,##0.0"
         ws.cell(row=n, column=25, value=round(x["venta_mensual"], 2)).number_format = "#,##0.##"
+        for col, clave in ((26, "costo_promedio"), (27, "ultimo_costo")):
+            c = ws.cell(row=n, column=col, value=round(x[clave], 2) if x[clave] else "Sin costo")
+            if x[clave]:
+                c.number_format = "#,##0.00"
+            else:
+                c.font = Font(bold=True, color="B42318")
+        celda_texto(ws, n, 28, x["sac"] or "Sin SAC")
+        if not x["sac"]:
+            ws.cell(row=n, column=28).font = Font(color="B42318")
     if filas:
         tot = ft + len(filas) + 1
         ws.cell(row=tot, column=1, value=f"Total · {len(filas):,} productos").font = Font(bold=True)
@@ -391,7 +406,7 @@ def excel():
             c.font = Font(bold=True)
             c.number_format = formato
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
-    ws.auto_filter.ref = f"A{ft}:Y{ft + max(len(filas), 1)}"
+    ws.auto_filter.ref = f"A{ft}:AB{ft + max(len(filas), 1)}"
 
     hoja = wb.create_sheet("Por bodega")
     encabezados(hoja, 1, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11),
