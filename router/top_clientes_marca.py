@@ -156,6 +156,21 @@ def fichas_clientes():
         conn.close()
 
 
+def tipo_en_tabla(ficha):
+    """Contado / Crédito según la ficha del cliente (términos de pago; si no tiene, el tipo de cliente) u Ocasional si no
+    está creado en la tabla clientes. Devuelve (texto, relleno, color de letra)."""
+    if not ficha:
+        return "Ocasional", "ECEAE4", "52514E"
+    terminos = (ficha.get("terminos") or "").strip().upper()
+    if terminos:
+        tipo = "Crédito" if ficha.get("plazo") else "Contado"
+    else:
+        tipo = {"CREDITO": "Crédito", "CONTADO": "Contado", "CONTRA-ENTREGA": "Contado"}.get(ficha.get("tipo_cliente", "").upper(),
+                                                                                         "Sin términos")
+    relleno, letra = {"Crédito": ("E3F3F1", VERDE), "Contado": ("FFE8DA", NARANJA)}.get(tipo, ("FFFFFF", "52514E"))
+    return (tipo if ficha.get("activo") else f"{tipo} (inactivo)"), relleno, letra
+
+
 def hoja_contado_credito(wb, f, d, marcas):
     """Hoja con la venta de cada cliente separada en contado y crédito por mes, con departamento y dirección de su ficha."""
     ws = wb.create_sheet("Contado y crédito por mes")
@@ -165,7 +180,7 @@ def hoja_contado_credito(wb, f, d, marcas):
     ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA, sin facturas anuladas · "
                 "Departamento, municipio y dirección de la ficha del cliente (tabla clientes, unida por nombre)")
     ws["A2"].font = Font(size=9, color="52514E")
-    fijas = [("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("En tabla clientes", 12), ("Departamento", 16), ("Municipio", 16), ("Dirección", 45),
+    fijas = [("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Tabla clientes", 13), ("Departamento", 16), ("Municipio", 16), ("Dirección", 45),
              ("Vendedor", 28), ("Otros vendedores", 28)]
     finales = [("Total contado C$", 14), ("Total crédito C$", 14), ("Total C$", 14), ("% de la marca", 10),
                ("Facturas", 9), ("Última compra", 12)]
@@ -204,10 +219,7 @@ def hoja_contado_credito(wb, f, d, marcas):
     conteo = {}
     for n, c in enumerate(d["clientes"], start=f2 + 1):
         ficha = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
-        if not ficha:
-            en_tabla, relleno, letra = "No", "FFE8DA", NARANJA
-        else:
-            en_tabla, relleno, letra = ("Sí", "E3F3F1", VERDE) if ficha.get("activo") else ("Sí (inactivo)", "ECEAE4", "52514E")
+        en_tabla, relleno, letra = tipo_en_tabla(ficha)
         conteo[en_tabla] = conteo.get(en_tabla, 0) + 1
         valores = [c["posicion"], c["codigo"], c["cliente"], en_tabla, ficha.get("departamento") or None,
                    ficha.get("municipio") or None, ficha.get("direccion") or None, c["vendedor"], ", ".join(c["otros_vendedores"]) or None]
@@ -226,9 +238,9 @@ def hoja_contado_credito(wb, f, d, marcas):
         ws.cell(row=n, column=col_finales + 3).number_format = "0.0%"
         ws.cell(row=n, column=col_finales + 5).number_format = "dd/mm/yyyy"
     if d["clientes"]:
-        partes = [f"{conteo[k]} {t}" for k, t in (("Sí", "creados en la tabla clientes"), ("Sí (inactivo)", "creados pero inactivos"),
-                                                  ("No", "NO creados en la tabla clientes")) if conteo.get(k)]
-        ws["A3"] = f"De {len(d['clientes'])} clientes: " + " · ".join(partes) + " (unidos por nombre)"
+        partes = [f"{v} {k.lower()}" for k, v in sorted(conteo.items(), key=lambda x: -x[1])]
+        ws["A3"] = (f"De {len(d['clientes'])} clientes: " + " · ".join(partes) + " · Contado / Crédito según los términos de pago "
+                    "de su ficha en la tabla clientes (unida por nombre); Ocasional = no está creado en la tabla clientes")
         ws["A3"].font = Font(size=10, bold=True, color="52514E")
         tot = f2 + len(d["clientes"]) + 1
         ws.cell(row=tot, column=3, value=f"TOTAL ({len(d['clientes'])} clientes)").font = Font(bold=True)

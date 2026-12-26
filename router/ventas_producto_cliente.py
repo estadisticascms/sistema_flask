@@ -202,10 +202,11 @@ def clave_suelta(nombre):
 
 def leer_fichas(cursor):
     """Fichas de la tabla clientes por nombre (la tabla no tiene el código de cliente de las ventas); la activa gana."""
-    cursor.execute("SELECT nombre, estado, terminos_pago, vendedor, departamento, municipio, direccion FROM clientes")
+    cursor.execute("SELECT nombre, estado, terminos_pago, vendedor, departamento, municipio, direccion, tipo_cliente FROM clientes")
     fichas = {}
-    for nombre, estado, terminos, vendedor, departamento, municipio, direccion in cursor.fetchall():
+    for nombre, estado, terminos, vendedor, departamento, municipio, direccion, tipo in cursor.fetchall():
         ficha = {"plazo": plazo_de(terminos), "terminos": terminos, "vendedor": (vendedor or "").strip(), "activo": estado == "Activo",
+                 "tipo_cliente": (tipo or "").strip(),
                  "departamento": (departamento or "").strip(), "municipio": (municipio or "").strip(),
                  "direccion": " ".join((direccion or "").split())}
         for k in (clave(nombre), "~" + clave_suelta(nombre)):
