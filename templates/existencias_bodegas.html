@@ -191,7 +191,7 @@
           <td class="rotacion"><span class="rot {{ x.rotacion }}">{{ rotaciones[x.rotacion] }}</span>
             <div class="meta">{% if x.meses_existencia is not none %}{{ "{:,.1f}".format(x.meses_existencia) }} meses · {{ cant(x.venta_mensual) }}/mes{% else %}0 vendidas en 12 m{% endif %}</div>
             {% if x.compra_reciente %}<div class="meta">compra reciente</div>{% endif %}</td>
-          <td class="fecha">{% if x.ultima_compra %}{{ x.ultima_compra.strftime('%d/%m/%Y') }}{% if x.origen_compra != 'compra' %}<div class="meta">{{ origen_compra[x.origen_compra] }}</div>{% endif %}{% else %}<span class="meta">sin ingresos</span>{% endif %}</td>
+          <td class="fecha">{% if x.ultima_compra %}{{ x.ultima_compra.strftime('%d/%m/%Y') }}{% if x.origen_compra != 'compra' %}<div class="meta">{{ origen_compra[x.origen_compra] }}</div>{% endif %}{% else %}<span class="meta">sin ingresos</span>{% endif %}{% if x.proveedor %}<div class="meta" title="Proveedor de la última compra (catálogo de productos)">{{ x.proveedor }}</div>{% endif %}</td>
           <td class="fecha">{% if x.ultima_venta %}{{ x.ultima_venta.strftime('%d/%m/%Y') }}{% else %}<span class="meta">sin ventas</span>{% endif %}</td>
           <td class="precios">{% if x.precios|select|list %}{% for p in x.precios %}{% if p %}<div><b>P{{ loop.index }}</b> {{ "{:,.2f}".format(p) }}</div>{% endif %}{% endfor %}{% else %}<span class="meta">sin precio</span>{% endif %}</td>
         </tr>
