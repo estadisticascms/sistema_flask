@@ -113,10 +113,10 @@
                title="Para pasar a C$ los precios del catálogo que están en U$"></div>
       <div class="col-6 col-lg-1"><button class="btn btn-primary btn-sm w-100"><i class="bi bi-funnel" aria-hidden="true"></i> Generar</button></div>
     </div>
-    <div class="form-check mt-2 mb-0">
-      <input class="form-check-input" type="checkbox" name="solo_con_existencia" value="1" id="solo_con_existencia" {% if f.solo_con_existencia %}checked{% endif %}>
-      <input type="hidden" name="solo_con_existencia" value="0">
-      <label class="form-check-label small" for="solo_con_existencia">Solo con existencia (sin negativos ni saldos de costo sin unidades)</label>
+    <div class="row g-2 mt-1 align-items-center">
+      <div class="col-auto"><label class="form-label mb-0 small" for="mostrar">Productos a mostrar</label></div>
+      <div class="col-12 col-lg-5"><select id="mostrar" name="mostrar" class="form-select form-select-sm">
+        {% for k, v in mostrar.items() %}<option value="{{ k }}" {% if k == f.mostrar %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
     </div>
   </form>
 
@@ -126,7 +126,7 @@
   <div class="row g-2 mb-2">
     <div class="col-6 col-lg"><div class="card kpi kpi-hero"><div class="franja" style="background: var(--contado)"></div>
       <div class="etiqueta">Costo total</div><div class="valor">{{ monto(t.costo) }}</div>
-      <div class="sub">Existencia × costo promedio del catálogo{% if f.solo_con_existencia and t.fuera %} · sin incluir {{ monto(t.fuera) }} de existencias negativas{% endif %}{% if t.sin_costo %} · {{ t.sin_costo }} producto{{ 's' if t.sin_costo != 1 }} sin costo en el catálogo (se usa el monto del reporte de inventario){% endif %}</div></div></div>
+      <div class="sub">Existencia × costo promedio del catálogo{% if f.mostrar == 'existencia' and t.fuera %} · sin incluir {{ monto(t.fuera) }} de existencias negativas{% endif %}{% if t.sin_costo %} · {{ t.sin_costo }} producto{{ 's' if t.sin_costo != 1 }} sin costo en el catálogo (se usa el monto del reporte de inventario){% endif %}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Productos</div><div class="valor">{{ "{:,}".format(t.productos) }}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Unidades</div><div class="valor">{{ cant(t.unidades) }}</div></div></div>
     <div class="col-6 col-lg"><div class="card kpi"><div class="etiqueta">Bodegas</div><div class="valor">{{ t.bodegas }}</div></div></div>

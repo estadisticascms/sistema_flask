@@ -27,6 +27,12 @@ ROTACION = {"se_vende": "Se vende", "lento": "Lento", "muy_lento": "Muy lento", 
 MESES_LENTO, MESES_MUY_LENTO = 12, 24
 
 MAX_FILAS_PANTALLA = 2000        # el Excel lleva todo
+# Qué productos se muestran
+MOSTRAR = {
+    "existencia": "Solo con existencia",
+    "movimiento": "Con movimiento en bodega (incluye negativos y saldos de costo)",
+    "catalogo": "Todo el catálogo (incluye los que no tienen existencia)",
+}
 VERDE, NARANJA = "027266", "FE6412"
 SIN_COSTO = float("inf")
 ORDENES = {
@@ -48,10 +54,17 @@ def leer_filtros(fuente):
         "q": (fuente.get("q") or "").strip(),
         "orden": fuente.get("orden") if fuente.get("orden") in ORDENES else "costo_total_desc",
         "rotacion": fuente.get("rotacion") if fuente.get("rotacion") in ROTACION else "",
-        # por defecto solo unidades reales; la casilla desmarcada manda "0"
-        "solo_con_existencia": fuente.get("solo_con_existencia", "1") == "1",
+        "mostrar": leer_mostrar(fuente),
         "tc": tipo_cambio(fuente.get("tc")),
     }
+
+
+def leer_mostrar(fuente):
+    """Productos a mostrar; por defecto solo con existencia. Los enlaces viejos con la casilla solo_con_existencia=0 siguen
+    sirviendo (= con movimiento en bodega)."""
+    if fuente.get("mostrar") in MOSTRAR:
+        return fuente.get("mostrar")
+    return "movimiento" if fuente.get("solo_con_existencia") == "0" else "existencia"
 
 
 def tipo_cambio(valor):
@@ -69,7 +82,7 @@ def params_url(f):
     p += [(k, f[k]) for k in ("q", "orden", "rotacion") if f[k]]
     if f["tc"] != TC_DEFECTO:
         p.append(("tc", f["tc"]))
-    return p + [("solo_con_existencia", "1" if f["solo_con_existencia"] else "0")]
+    return p + [("mostrar", f["mostrar"])]
 
 
 def descripcion_filtros(f):
@@ -82,6 +95,8 @@ def descripcion_filtros(f):
         partes.append(f"Búsqueda: {f['q']}")
     if f["rotacion"]:
         partes.append(f"Rotación: {ROTACION[f['rotacion']]}")
+    if f["mostrar"] != "existencia":
+        partes.append(MOSTRAR[f["mostrar"]])
     return " · ".join(partes)
 
 
@@ -260,7 +275,7 @@ def calcular(f):
             if cantidad > 0:
                 sin_costo.add(codigo)
         # Las existencias negativas quedan fuera, pero se informa su valor
-        if f["solo_con_existencia"] and cantidad <= 0:
+        if f["mostrar"] == "existencia" and cantidad <= 0:
             fuera += monto
             continue
         x = productos.setdefault(codigo, {"codigo": codigo, "nombre": (nombre or "").strip(), "numero_parte": (parte or "").strip(),
@@ -275,6 +290,8 @@ def calcular(f):
         b["unidades"] += cantidad
         b["costo"] += monto
 
+    if f["mostrar"] == "catalogo":
+        agregar_sin_existencia(f, productos)
     filas = list(productos.values())
     for x in filas:
         x["costo_unit"] = x["costo_total"] / x["existencia"] if x["existencia"] > 0 else None
@@ -306,6 +323,35 @@ def calcular(f):
                                "sin_costo": len(sin_costo & {x["codigo"] for x in filas})}
 
 
+def agregar_sin_existencia(f, productos):
+    """Todo el catálogo: agrega con existencia 0 los productos del catálogo (con los mismos filtros de marca, proveedor y
+    búsqueda) que no tienen existencia en las bodegas elegidas."""
+    where, params = [], []
+    if f["marcas"]:
+        where.append(f"TRIM(Marca) IN ({', '.join(['%s'] * len(f['marcas']))})")
+        params += f["marcas"]
+    if f["proveedores"]:
+        where.append(f"TRIM(`Proveedor Ultima Compra`) IN ({', '.join(['%s'] * len(f['proveedores']))})")
+        params += f["proveedores"]
+    for palabra in f["q"].split():
+        where.append("(`Codigo Producto` LIKE %s OR Nombre LIKE %s OR `Numero Parte` LIKE %s)")
+        params += [f"%{palabra}%"] * 3
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT `Codigo Producto`, Nombre, `Numero Parte`, Marca, `Unidad Medida` FROM catalogo_productos"
+                       + (" WHERE " + " AND ".join(where) if where else ""), params)
+        catalogo = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    for codigo, nombre, parte, marca, uom in catalogo:
+        if codigo and codigo not in productos:
+            productos[codigo] = {"codigo": codigo, "nombre": (nombre or "").strip(), "numero_parte": (parte or "").strip(),
+                                 "marca": (marca or "").strip() or "Sin marca", "uom": uom or "",
+                                 "existencia": 0.0, "costo_total": 0.0, "detalle": [], "montos": []}
+
+
 def texto_detalle(x):
     return " · ".join(f"{b}: {c:,.2f}".replace(".00", "") for b, c in x["detalle"])
 
@@ -318,7 +364,7 @@ def texto_detalle(x):
 def reporte():
     f = leer_filtros(request.args)
     filas, por_bodega, t = calcular(f)
-    return render_template("existencias_bodegas.html", f=f, filas=agregar_compras_ventas_precios(filas[:MAX_FILAS_PANTALLA], f["tc"]), t=t, por_bodega=por_bodega,
+    return render_template("existencias_bodegas.html", f=f, mostrar=MOSTRAR, filas=agregar_compras_ventas_precios(filas[:MAX_FILAS_PANTALLA], f["tc"]), t=t, por_bodega=por_bodega,
                            bodegas=lista_bodegas(), marcas=lista_marcas(), proveedores=lista_proveedores(), ordenes=ORDENES, params=params_url(f),
                            filtros_txt=descripcion_filtros(f), texto_detalle=texto_detalle, origen_compra=ORIGEN_COMPRA,
                            rotaciones=ROTACION, meses_lento=MESES_LENTO, meses_muy_lento=MESES_MUY_LENTO)
