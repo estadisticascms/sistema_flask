@@ -10,6 +10,7 @@ from datetime import datetime
 
 from flask import Blueprint, render_template, request, send_file
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.hyperlink import Hyperlink
@@ -370,21 +371,40 @@ def reporte():
                            rotaciones=ROTACION, meses_lento=MESES_LENTO, meses_muy_lento=MESES_MUY_LENTO)
 
 
-def encabezados(ws, fila, columnas):
-    for i, (nombre, ancho) in enumerate(columnas, start=1):
-        c = ws.cell(row=fila, column=i, value=nombre)
-        c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor=NARANJA if nombre.startswith("Costo total") else VERDE)
-        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        ws.column_dimensions[get_column_letter(i)].width = ancho
-    ws.row_dimensions[fila].height = 22
+# Estilos del Excel: se crean una sola vez y se reutilizan en todas las celdas (crearlos por celda lo hacía muy lento)
+F_ENCABEZADO = Font(bold=True, color="FFFFFF")
+F_NEGRITA = Font(bold=True)
+F_ROJO, F_ROJO_NEGRITA = Font(color="B42318"), Font(bold=True, color="B42318")
+F_ROTACION = {"se_vende": Font(bold=True, color=VERDE), "lento": Font(bold=True, color="854D0E"),
+              "muy_lento": Font(bold=True, color="9A3412"), "sin_venta": Font(bold=True, color="B42318")}
+RELLENO = {VERDE: PatternFill("solid", fgColor=VERDE), NARANJA: PatternFill("solid", fgColor=NARANJA)}
+CENTRO = Alignment(horizontal="center", vertical="center", wrap_text=True)
+MONEDA, CANTIDAD, FECHA = "#,##0.00", "#,##0.##", "dd/mm/yyyy"
 
 
-def celda_texto(ws, fila, columna, valor):
-    """Texto del inventario sin que un '=' inicial se vuelva fórmula."""
-    c = ws.cell(row=fila, column=columna, value=valor or None)
-    if c.data_type == "f":
+def celda(ws, valor, formato=None, fuente=None, texto=False):
+    """Celda para una hoja de escritura rápida (write-only). texto=True: un '=' inicial del inventario no se vuelve fórmula."""
+    c = WriteOnlyCell(ws, value=valor if valor != "" else None)
+    if texto and c.data_type == "f":
         c.data_type = "s"
+    if formato and valor is not None:
+        c.number_format = formato
+    if fuente:
+        c.font = fuente
+    return c
+
+
+def fila_encabezados(ws, columnas):
+    """Anchos de columna y fila de encabezados (verde; naranja los de costo total)."""
+    for i, (_, ancho) in enumerate(columnas, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+    fila = []
+    for nombre, _ in columnas:
+        c = WriteOnlyCell(ws, value=nombre)
+        c.font, c.alignment = F_ENCABEZADO, CENTRO
+        c.fill = RELLENO[NARANJA if nombre.startswith("Costo total") else VERDE]
+        fila.append(c)
+    return fila
 
 
 @existencias_bodegas_bp.route("/existencias_bodegas/excel")
@@ -393,95 +413,76 @@ def excel():
     f = leer_filtros(request.args)
     filas, por_bodega, t = calcular(f)
     agregar_compras_ventas_precios(filas, f["tc"])
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Existencias"
-    ws["A1"] = "Grupo Comersa · Existencias y costo por bodega"
-    ws["A1"].font = Font(bold=True, size=14, color=VERDE)
-    ws["A2"] = (f"{descripcion_filtros(f)} · Orden: {ORDENES[f['orden']][0]} · Precios del catálogo en C$ (U$ × TC {f['tc']:g}) · "
-                f"Equivalentes en catálogo = otros códigos nuestros del mismo repuesto, del menor al mayor Precio 1 · "
-                f"Valor total a Precio 1 = existencia × Precio 1 · Última compra = último ingreso por orden de compra · Rotación: meses de existencia (todas las bodegas) ÷ venta mensual "
-                f"de 12 meses; se vende < {MESES_LENTO}, lento {MESES_LENTO}–{MESES_MUY_LENTO}, muy lento ≥ {MESES_MUY_LENTO} · "
-                f"Generado {datetime.now():%d/%m/%Y %H:%M}")
-    ws["A2"].font = Font(size=9, color="52514E")
+    # Escritura rápida (write-only): las filas se escriben en orden y no se guardan todas en memoria
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Existencias")
+    columnas = [("Código", 12), ("Nº parte", 20), ("Descripción", 42), ("Equivalencias", 34),
+                ("Equivalentes en catálogo (código marca: Precio 1 C$)", 60), ("Marca", 16), ("Segmento", 16),
+                ("Familia", 22), ("Subfamilia", 24), ("Unidad", 8), ("Bodegas", 44), ("Existencia", 11), ("Costo unitario C$", 14),
+                ("Costo total C$", 16), ("Última compra", 12), ("Origen", 14), ("Última venta", 12),
+                ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12),
+                ("Valor total a Precio 1 C$", 17), ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11),
+                ("Costo promedio C$ (catálogo)", 14), ("Último costo C$ (catálogo)", 14), ("Código SAC", 18),
+                ("Proveedor última compra", 34)]
     ft = 4
-    encabezados(ws, ft, [("Código", 12), ("Nº parte", 20), ("Descripción", 42), ("Equivalencias", 34),
-                         ("Equivalentes en catálogo (código marca: Precio 1 C$)", 60), ("Marca", 16), ("Segmento", 16),
-                         ("Familia", 22), ("Subfamilia", 24), ("Unidad", 8), ("Bodegas", 44), ("Existencia", 11), ("Costo unitario C$", 14),
-                         ("Costo total C$", 16), ("Última compra", 12), ("Origen", 14), ("Última venta", 12),
-                         ("Precio 1 C$", 12), ("Precio 2 C$", 12), ("Precio 3 C$", 12), ("Precio 4 C$", 12),
-                         ("Valor total a Precio 1 C$", 17), ("Rotación", 15), ("Meses de existencia", 11), ("Venta mensual (12 m)", 11),
-                         ("Costo promedio C$ (catálogo)", 14), ("Último costo C$ (catálogo)", 14), ("Código SAC", 18),
-                         ("Proveedor última compra", 34)])
+    encabezado = fila_encabezados(ws, columnas)
+    ws.freeze_panes = f"D{ft + 1}"
+    ws.auto_filter.ref = f"A{ft}:AC{ft + max(len(filas), 1)}"
+    ws.append([celda(ws, "Grupo Comersa · Existencias y costo por bodega", fuente=Font(bold=True, size=14, color=VERDE))])
+    ws.append([celda(ws, f"{descripcion_filtros(f)} · Orden: {ORDENES[f['orden']][0]} · Precios del catálogo en C$ (U$ × TC {f['tc']:g}) · "
+                         f"Equivalentes en catálogo = otros códigos nuestros del mismo repuesto, del menor al mayor Precio 1 · "
+                         f"Valor total a Precio 1 = existencia × Precio 1 · Última compra = último ingreso por orden de compra · Rotación: meses de existencia (todas las bodegas) ÷ venta mensual "
+                         f"de 12 meses; se vende < {MESES_LENTO}, lento {MESES_LENTO}–{MESES_MUY_LENTO}, muy lento ≥ {MESES_MUY_LENTO} · "
+                         f"Generado {datetime.now():%d/%m/%Y %H:%M}", fuente=Font(size=9, color="52514E"))])
+    ws.append([])
+    ws.append(encabezado)
     clase, equivalencias = clasificacion()
     equivalentes = equivalentes_catalogo(f["tc"])
     for n, x in enumerate(filas, start=ft + 1):
         codigo = str(x["codigo"]).strip()
         seg, fam, sub = clase.get(codigo, (None, None, None))
-        for col, valor in ((1, x["codigo"]), (2, x["numero_parte"]), (3, x["nombre"]), (4, equivalencias.get(codigo)),
-                           (5, texto_equivalentes(equivalentes.get(codigo))), (6, x["marca"]),
-                           (7, seg or "Sin clasificar"), (8, fam or "Sin clasificar"), (9, sub or "Sin clasificar"), (10, x["uom"]),
-                           (11, texto_detalle(x))):
-            celda_texto(ws, n, col, valor)
-        ws.cell(row=n, column=12, value=x["existencia"]).number_format = "#,##0.##"
-        ws.cell(row=n, column=13, value=x["costo_unit"]).number_format = "#,##0.00"
-        ws.cell(row=n, column=14, value=x["costo_total"]).number_format = "#,##0.00"
-        ws.cell(row=n, column=15, value=x["ultima_compra"]).number_format = "dd/mm/yyyy"
-        celda_texto(ws, n, 16, ORIGEN_COMPRA.get(x["origen_compra"]) if x["ultima_compra"] else "sin ingresos")
-        ws.cell(row=n, column=17, value=x["ultima_venta"]).number_format = "dd/mm/yyyy"
-        for k, precio in enumerate(x["precios"]):
-            ws.cell(row=n, column=18 + k, value=round(precio, 2) if precio else None).number_format = "#,##0.00"
+        fila = [celda(ws, v, texto=True) for v in (x["codigo"], x["numero_parte"], x["nombre"], equivalencias.get(codigo),
+                                                   texto_equivalentes(equivalentes.get(codigo)), x["marca"], seg or "Sin clasificar",
+                                                   fam or "Sin clasificar", sub or "Sin clasificar", x["uom"], texto_detalle(x))]
+        fila += [celda(ws, x["existencia"], CANTIDAD), celda(ws, x["costo_unit"], MONEDA), celda(ws, x["costo_total"], MONEDA),
+                 celda(ws, x["ultima_compra"], FECHA),
+                 celda(ws, ORIGEN_COMPRA.get(x["origen_compra"]) if x["ultima_compra"] else "sin ingresos", texto=True),
+                 celda(ws, x["ultima_venta"], FECHA)]
+        fila += [celda(ws, round(precio, 2) if precio else None, MONEDA) for precio in x["precios"]]
         # Existencia valorada al precio de primera (Precio 1); vacío si el catálogo no tiene precio
-        ws.cell(row=n, column=22, value=f"=ROUND(L{n}*R{n},2)" if x["precios"][0] else None).number_format = "#,##0.00"
-        c = ws.cell(row=n, column=23, value=ROTACION[x["rotacion"]] + (" (compra reciente)" if x["compra_reciente"] else ""))
-        c.font = Font(bold=True, color={"se_vende": VERDE, "lento": "854D0E", "muy_lento": "9A3412", "sin_venta": "B42318"}[x["rotacion"]])
-        ws.cell(row=n, column=24, value=round(x["meses_existencia"], 1) if x["meses_existencia"] is not None else None).number_format = "#,##0.0"
-        ws.cell(row=n, column=25, value=round(x["venta_mensual"], 2)).number_format = "#,##0.##"
-        for col, clave in ((26, "costo_promedio"), (27, "ultimo_costo")):
-            c = ws.cell(row=n, column=col, value=round(x[clave], 2) if x[clave] else "Sin costo")
-            if x[clave]:
-                c.number_format = "#,##0.00"
-            else:
-                c.font = Font(bold=True, color="B42318")
-        celda_texto(ws, n, 28, x["sac"] or "Sin SAC")
-        if not x["sac"]:
-            ws.cell(row=n, column=28).font = Font(color="B42318")
-        celda_texto(ws, n, 29, x["proveedor"] or "Sin proveedor")
-        if not x["proveedor"]:
-            ws.cell(row=n, column=29).font = Font(color="B42318")
+        fila.append(celda(ws, f"=ROUND(L{n}*R{n},2)" if x["precios"][0] else None, MONEDA))
+        fila.append(celda(ws, ROTACION[x["rotacion"]] + (" (compra reciente)" if x["compra_reciente"] else ""), fuente=F_ROTACION[x["rotacion"]]))
+        fila.append(celda(ws, round(x["meses_existencia"], 1) if x["meses_existencia"] is not None else None, "#,##0.0"))
+        fila.append(celda(ws, round(x["venta_mensual"], 2), CANTIDAD))
+        for clave in ("costo_promedio", "ultimo_costo"):
+            fila.append(celda(ws, round(x[clave], 2), MONEDA) if x[clave] else celda(ws, "Sin costo", fuente=F_ROJO_NEGRITA))
+        fila.append(celda(ws, x["sac"], texto=True) if x["sac"] else celda(ws, "Sin SAC", fuente=F_ROJO))
+        fila.append(celda(ws, x["proveedor"], texto=True) if x["proveedor"] else celda(ws, "Sin proveedor", fuente=F_ROJO))
+        ws.append(fila)
     if filas:
         tot = ft + len(filas) + 1
-        ws.cell(row=tot, column=1, value=f"Total · {len(filas):,} productos").font = Font(bold=True)
-        for col, formato in ((12, "#,##0.##"), (14, "#,##0.00"), (22, "#,##0.00")):
+        totales = {1: celda(ws, f"Total · {len(filas):,} productos", fuente=F_NEGRITA)}
+        for col, formato in ((12, CANTIDAD), (14, MONEDA), (22, MONEDA)):
             letra = get_column_letter(col)
-            c = ws.cell(row=tot, column=col, value=f"=SUM({letra}{ft + 1}:{letra}{tot - 1})")
-            c.font = Font(bold=True)
-            c.number_format = formato
-    ws.freeze_panes = ws.cell(row=ft + 1, column=4)
-    ws.auto_filter.ref = f"A{ft}:AC{ft + max(len(filas), 1)}"
+            totales[col] = celda(ws, f"=SUM({letra}{ft + 1}:{letra}{tot - 1})", formato, F_NEGRITA)
+        ws.append([totales.get(col) for col in range(1, 23)])
 
     hoja = wb.create_sheet("Por bodega")
-    encabezados(hoja, 1, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11),
-                          ("Valor a Precio 1 C$", 18)])
+    hoja.append(fila_encabezados(hoja, [("Bodega", 34), ("Productos", 11), ("Unidades", 13), ("Costo total C$", 17), ("% del costo", 11),
+                                        ("Valor a Precio 1 C$", 18)]))
     valor_precio1 = {}
     for x in filas:
         for b, cant in x["detalle"]:
             valor_precio1[b] = valor_precio1.get(b, 0) + cant * round(x["precios"][0] or 0, 2)
-    for n, b in enumerate(por_bodega, start=2):
-        celda_texto(hoja, n, 1, b["bodega"])
-        hoja.cell(row=n, column=2, value=b["productos"]).number_format = "#,##0"
-        hoja.cell(row=n, column=3, value=b["unidades"]).number_format = "#,##0.##"
-        hoja.cell(row=n, column=4, value=b["costo"]).number_format = "#,##0.00"
-        hoja.cell(row=n, column=5, value=b["pct"] / 100).number_format = "0.0%"
-        hoja.cell(row=n, column=6, value=round(valor_precio1.get(b["bodega"], 0), 2)).number_format = "#,##0.00"
+    for b in por_bodega:
+        hoja.append([celda(hoja, b["bodega"], texto=True), celda(hoja, b["productos"], "#,##0"), celda(hoja, b["unidades"], CANTIDAD),
+                     celda(hoja, b["costo"], MONEDA), celda(hoja, b["pct"] / 100, "0.0%"),
+                     celda(hoja, round(valor_precio1.get(b["bodega"], 0), 2), MONEDA)])
     if por_bodega:
         tot = len(por_bodega) + 2
-        hoja.cell(row=tot, column=1, value="Total").font = Font(bold=True)
-        for col, formato in ((3, "#,##0.##"), (4, "#,##0.00"), (6, "#,##0.00")):
-            letra = get_column_letter(col)
-            c = hoja.cell(row=tot, column=col, value=f"=SUM({letra}2:{letra}{tot - 1})")
-            c.font = Font(bold=True)
-            c.number_format = formato
+        hoja.append([celda(hoja, "Total", fuente=F_NEGRITA), None]
+                    + [celda(hoja, f"=SUM({l}2:{l}{tot - 1})", formato, F_NEGRITA) if l else None
+                       for l, formato in (("C", CANTIDAD), ("D", MONEDA), (None, None), ("F", MONEDA))])
 
     salida = io.BytesIO()
     wb.save(salida)
