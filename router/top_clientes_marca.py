@@ -338,6 +338,44 @@ def hoja_resumen_mensual(wb, f, d, marcas, fichas):
     ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(d['clientes']), 1)}"
 
 
+def hoja_meses_por_tipo(wb, f, d, marcas):
+    """Venta de cada mes por tipo de cliente (contado, crédito con sus días, ocasional, inactivo), de mayor a menor, para
+    filtrar por tipo; el total de arriba suma solo lo filtrado."""
+    ws = wb.create_sheet("Meses por tipo de cliente")
+    ws["A1"] = f"Top de clientes · {marcas} · venta por mes y tipo de cliente"
+    ws["A1"].font = Font(bold=True, size=14, color=VERDE)
+    ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA de los {len(d['clientes'])} clientes del reporte · "
+                "Filtre por tipo de clientes: el total de arriba suma solo lo filtrado")
+    ws["A2"].font = Font(size=9, color="52514E")
+    etiquetas = dict(d["meses"])
+    montos = {}
+    for c in d["clientes"]:
+        tipo, relleno, letra = tipo_en_tabla(c["ficha"])
+        for mes, monto in c["meses"].items():
+            k = (mes, tipo)
+            montos[k] = (montos.get(k, (0.0,))[0] + monto, relleno, letra)
+    filas = sorted(((mes, tipo, total, relleno, letra) for (mes, tipo), (total, relleno, letra) in montos.items() if round(total, 2)),
+                   key=lambda x: -x[2])
+    ft = 5
+    for i, (nombre, ancho) in enumerate([("Mes", 12), ("Tipo clientes", 22), ("Total C$", 16)], start=1):
+        c = ws.cell(row=ft, column=i, value=nombre)
+        c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="000000")
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+    numero = '#,##0;-#,##0;"-"'
+    for n, (mes, tipo, total, relleno, letra) in enumerate(filas, start=ft + 1):
+        ws.cell(row=n, column=1, value=etiquetas.get(mes, mes)).alignment = Alignment(horizontal="center")
+        c = ws.cell(row=n, column=2, value=tipo)
+        c.fill, c.font, c.alignment = PatternFill("solid", fgColor=relleno), Font(bold=True, color=letra), Alignment(horizontal="center")
+        ws.cell(row=n, column=3, value=round(total, 2)).number_format = numero
+    ultima = ft + max(len(filas), 1)
+    ws.cell(row=3, column=2, value="Total de lo filtrado").font = Font(bold=True)
+    c = ws.cell(row=3, column=3, value=f"=SUBTOTAL(9,C{ft + 1}:C{ultima})")
+    c.font, c.number_format = Font(bold=True), numero
+    ws.freeze_panes = ws.cell(row=ft + 1, column=1)
+    ws.auto_filter.ref = f"A{ft}:C{ultima}"
+
+
 @top_clientes_marca_bp.route("/top_clientes_marca/excel")
 @requiere_acceso("top_clientes_marca")
 def descargar_excel():
@@ -390,6 +428,7 @@ def descargar_excel():
     ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(d['clientes']), 1)}"
     hoja_contado_credito(wb, f, d, marcas, d["fichas"])
     hoja_resumen_mensual(wb, f, d, marcas, d["fichas"])
+    hoja_meses_por_tipo(wb, f, d, marcas)
     salida = io.BytesIO()
     wb.save(salida)
     salida.seek(0)
