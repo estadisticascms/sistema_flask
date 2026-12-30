@@ -95,18 +95,22 @@ def calcular(f):
         if ultima and (c["ultima"] is None or str(ultima) > str(c["ultima"])):
             c["ultima"] = str(ultima)[:10]
 
+    fichas = fichas_clientes()
     lista = []
     for c in clientes.values():
         vend = sorted(c["vendedores"].items(), key=lambda x: -x[1])
-        c["vendedor"] = vend[0][0] if vend else ""
+        c["vendedor"] = vend[0][0] if vend else ""          # el que más le vendió (facturación)
         c["otros_vendedores"] = [v for v, _ in vend[1:]]
+        # vendedor asignado actualmente en la ficha de la tabla clientes (los ocasionales no tienen)
+        c["ficha"] = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
+        c["vendedor_asignado"] = c["ficha"].get("vendedor") or ""
         lista.append(c)
     total_marca = sum(c["total"] for c in lista)
-    vendedores = sorted({v for c in lista for v in c["vendedores"]})
+    vendedores = sorted({c["vendedor_asignado"] for c in lista if c["vendedor_asignado"]})
 
     # Filtros que no cambian el total de la marca (para que el % siga siendo sobre toda la marca)
-    if f["vendedor"]:
-        lista = [c for c in lista if f["vendedor"] in c["vendedores"]]
+    if f["vendedor"]:   # solo los clientes que ese vendedor tiene asignados hoy en la tabla clientes
+        lista = [c for c in lista if c["vendedor_asignado"] == f["vendedor"]]
     for palabra in f["q"].upper().split():
         lista = [c for c in lista if palabra in (c["cliente"] or "").upper()]
     lista.sort(key=lambda c: -c["total"])
@@ -116,7 +120,7 @@ def calcular(f):
     seleccion = lista[:f["top"]] if f["top"] else lista
     meses = meses_entre(f["desde"], f["hasta"])
     return {
-        "clientes": seleccion, "total_clientes": len(lista), "total_marca": total_marca,
+        "clientes": seleccion, "total_clientes": len(lista), "total_marca": total_marca, "fichas": fichas,
         "total_top": sum(c["total"] for c in seleccion), "meses": meses, "vendedores": vendedores,
         "por_mes": {m: sum(c["meses"].get(m, 0) for c in seleccion) for m, _ in meses},
         "maximo_celda": max((v for c in seleccion for v in c["meses"].values()), default=0),
@@ -163,7 +167,13 @@ def tipo_en_tabla(ficha):
         return "Ocasional", "ECEAE4", "52514E"
     terminos = (ficha.get("terminos") or "").strip().upper()
     if terminos:
-        tipo = f"Crédito {ficha['plazo']} días" if ficha.get("plazo") else "Contado"
+        if not ficha.get("plazo"):
+            tipo = "Contado"
+        elif ficha.get("tipo_cliente", "").upper() == "CONTADO":
+            # tenía crédito y momentáneamente lo pasaron a contado: contado con los días que tenía
+            tipo = f"Contado {ficha['plazo']} días"
+        else:
+            tipo = f"Crédito {ficha['plazo']} días"
     else:
         tipo = {"CREDITO": "Crédito", "CONTADO": "Contado", "CONTRA-ENTREGA": "Contado"}.get(ficha.get("tipo_cliente", "").upper(),
                                                                                          "Sin términos")
@@ -340,7 +350,7 @@ def descargar_excel():
     ws["A1"] = f"Top de clientes · {marcas}"
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
     ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA (después de descuentos, sin facturas "
-                f"anuladas) · {'Vendedor: ' + f['vendedor'] + ' · ' if f['vendedor'] else ''}Generado {datetime.now():%d/%m/%Y %H:%M}")
+                f"anuladas) · {'Clientes asignados a: ' + f['vendedor'] + ' · ' if f['vendedor'] else ''}Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
     columnas = ([("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Vendedor", 28), ("Otros vendedores", 28)]
                 + [(etiqueta, 12) for _, etiqueta in d["meses"]]
@@ -378,9 +388,8 @@ def descargar_excel():
         ws.cell(row=tot + 1, column=col_total, value=round(d["total_marca"], 2)).number_format = "#,##0.00"
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
     ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(d['clientes']), 1)}"
-    fichas = fichas_clientes()
-    hoja_contado_credito(wb, f, d, marcas, fichas)
-    hoja_resumen_mensual(wb, f, d, marcas, fichas)
+    hoja_contado_credito(wb, f, d, marcas, d["fichas"])
+    hoja_resumen_mensual(wb, f, d, marcas, d["fichas"])
     salida = io.BytesIO()
     wb.save(salida)
     salida.seek(0)

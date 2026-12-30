@@ -66,7 +66,7 @@
         <input type="date" id="desde" name="desde" value="{{ f.desde.isoformat() }}" class="form-control form-control-sm"></div>
       <div class="col-6 col-lg-2"><label class="form-label" for="hasta">Hasta</label>
         <input type="date" id="hasta" name="hasta" value="{{ f.hasta.isoformat() }}" class="form-control form-control-sm"></div>
-      <div class="col-6 col-lg-2"><label class="form-label" for="vendedor">Vendedor</label>
+      <div class="col-6 col-lg-2"><label class="form-label" for="vendedor" title="Clientes que tiene asignados hoy en la tabla clientes">Vendedor asignado</label>
         <select id="vendedor" name="vendedor" class="form-select form-select-sm"><option value="">Todos</option>
           {% for v in d.vendedores %}<option {% if v == f.vendedor %}selected{% endif %}>{{ v }}</option>{% endfor %}
           {% if f.vendedor and f.vendedor not in d.vendedores %}<option selected>{{ f.vendedor }}</option>{% endif %}</select></div>
@@ -120,8 +120,8 @@
           <th scope="row" class="fijo fw-normal">
             <div class="cliente"><span class="pos {{ 'podio' if c.posicion <= 3 }}">{{ c.posicion }}</span>
               <div><div class="nombre">{{ c.cliente }}</div>
-                <div class="vend"><i class="bi bi-person" aria-hidden="true"></i> {{ c.vendedor or 'sin vendedor' }}
-                  {% if c.otros_vendedores %}<span title="También le vendieron: {{ c.otros_vendedores|join(', ') }}"> · +{{ c.otros_vendedores|length }}</span>{% endif %}</div></div></div>
+                <div class="vend"><i class="bi bi-person" aria-hidden="true"></i> {% set otros = c.vendedores.keys()|reject('equalto', c.vendedor_asignado or c.vendedor)|list %}{{ c.vendedor_asignado or c.vendedor or 'sin vendedor' }}{% if not c.ficha %} <span class="text-muted">(ocasional)</span>{% endif %}
+                  {% if otros %}<span title="También le vendieron: {{ otros|join(', ') }}"> · +{{ otros|length }}</span>{% endif %}</div></div></div>
           </th>
           {% for m, etiqueta in d.meses %}{% set v = c.meses.get(m, 0) %}
           <td class="num" {% if v > 0 and d.maximo_celda %}style="background-color: rgba(2, 114, 102, {{ '%.2f'|format(0.06 + 0.34 * v / d.maximo_celda) }})"{% endif %}>
@@ -145,8 +145,8 @@
       {% endif %}
     </table>
   </div>
-  <div class="small text-muted mt-2">El color de cada mes es más intenso cuanto mayor la compra. El vendedor es quien más le vendió de la marca en el período
-    (+N = otros vendedores). Las devoluciones no se descuentan porque no vienen detalladas por producto.</div>
+  <div class="small text-muted mt-2">El color de cada mes es más intenso cuanto mayor la compra. El vendedor es el asignado al cliente en la tabla clientes; en los clientes ocasionales (no están en la tabla), quien más le vendió
+    de la marca en el período (+N = otros vendedores que le facturaron). El filtro de vendedor muestra solo los clientes que tiene asignados hoy. Las devoluciones no se descuentan porque no vienen detalladas por producto.</div>
 </div>
 <datalist id="dl-marcas">{% for m in marcas %}<option value="{{ m }}">{% endfor %}</datalist>
 
