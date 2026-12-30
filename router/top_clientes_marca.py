@@ -104,6 +104,9 @@ def calcular(f):
         # vendedor asignado actualmente en la ficha de la tabla clientes (los ocasionales no tienen)
         c["ficha"] = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
         c["vendedor_asignado"] = c["ficha"].get("vendedor") or ""
+        # para el Excel: el vendedor asignado en la ficha (ocasional: el que más le vendió) y los demás que le facturaron
+        c["vendedor_excel"] = (c["vendedor_asignado"] or "Sin asignar") if c["ficha"] else (c["vendedor"] or None)
+        c["otros_excel"] = [v for v, _ in vend if v != c["vendedor_excel"]]
         lista.append(c)
     total_marca = sum(c["total"] for c in lista)
     vendedores = sorted({c["vendedor_asignado"] for c in lista if c["vendedor_asignado"]})
@@ -190,7 +193,7 @@ def hoja_contado_credito(wb, f, d, marcas, fichas):
                 "Departamento, municipio y dirección de la ficha del cliente (tabla clientes, unida por nombre)")
     ws["A2"].font = Font(size=9, color="52514E")
     fijas = [("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Tabla clientes", 13), ("Departamento", 16), ("Municipio", 16), ("Dirección", 45),
-             ("Vendedor", 28), ("Otros vendedores", 28)]
+             ("Vendedor asignado", 28), ("Otros vendedores", 28)]
     finales = [("Total contado C$", 14), ("Total crédito C$", 14), ("Total C$", 14), ("% de la marca", 10),
                ("Facturas", 9), ("Última compra", 12)]
     f1, f2 = 4, 5   # fila del mes y fila de contado / crédito
@@ -231,7 +234,7 @@ def hoja_contado_credito(wb, f, d, marcas, fichas):
         en_tabla, relleno, letra = tipo_en_tabla(ficha)
         conteo[en_tabla] = conteo.get(en_tabla, 0) + 1
         valores = [c["posicion"], c["codigo"], c["cliente"], en_tabla, ficha.get("departamento") or None,
-                   ficha.get("municipio") or None, ficha.get("direccion") or None, c["vendedor"], ", ".join(c["otros_vendedores"]) or None]
+                   ficha.get("municipio") or None, ficha.get("direccion") or None, c["vendedor_excel"], ", ".join(c["otros_excel"]) or None]
         for m, _ in d["meses"]:
             valores += [round(c["contado_mes"].get(m, 0), 2) or None, round(c["credito_mes"].get(m, 0), 2) or None]
         valores += [round(c["contado"], 2), round(c["credito"], 2), round(c["total"], 2), c["pct"] / 100, c["facturas"],
@@ -286,7 +289,7 @@ def hoja_resumen_mensual(wb, f, d, marcas, fichas):
                 f"de sus ventas · Última compra en negrita: más de dos meses sin comprar (antes del {limite:%d/%m/%Y})")
     ws["A2"].font = Font(size=9, color="52514E")
     un_anio = f["desde"] == date(f["desde"].year, 1, 1) and f["hasta"].year == f["desde"].year
-    columnas = ([("#", 5), ("Cliente", 42), ("Tabla clientes", 15), ("Vendedor", 26), ("Otros vendedores", 28)]
+    columnas = ([("#", 5), ("Cliente", 42), ("Tabla clientes", 15), ("Vendedor asignado", 26), ("Otros vendedores", 28)]
                 + [(etiqueta, 10) for _, etiqueta in d["meses"]]
                 + [("Total Contado", 12), ("Total Crédito", 12), ("TOTAL AÑO" if un_anio else "TOTAL", 12), ("Última compra", 12)])
     ft = 4
@@ -305,8 +308,7 @@ def hoja_resumen_mensual(wb, f, d, marcas, fichas):
         ficha = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
         en_tabla, relleno, letra = tipo_en_tabla(ficha)
         # vendedor asignado en la ficha (ocasional: el que más le vendió); otros = los demás que le facturaron, de más a menos
-        vendedor = (ficha.get("vendedor") or "Sin asignar") if ficha else (c["vendedor"] or None)
-        otros = [v for v, _ in sorted(c["vendedores"].items(), key=lambda x: -x[1]) if v != vendedor]
+        vendedor, otros = c["vendedor_excel"], c["otros_excel"]
         ultima = datetime.strptime(c["ultima"], "%Y-%m-%d").date() if c["ultima"] else None
         valores = ([c["posicion"], c["cliente"], en_tabla, vendedor, ", ".join(otros) or None]
                    + [round(c["meses"].get(m, 0), 2) for m, _ in d["meses"]]
@@ -390,7 +392,7 @@ def descargar_excel():
     ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA (después de descuentos, sin facturas "
                 f"anuladas) · {'Clientes asignados a: ' + f['vendedor'] + ' · ' if f['vendedor'] else ''}Generado {datetime.now():%d/%m/%Y %H:%M}")
     ws["A2"].font = Font(size=9, color="52514E")
-    columnas = ([("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Vendedor", 28), ("Otros vendedores", 28)]
+    columnas = ([("#", 5), ("Cód. cliente", 10), ("Cliente", 40), ("Vendedor asignado", 28), ("Otros vendedores", 28)]
                 + [(etiqueta, 12) for _, etiqueta in d["meses"]]
                 + [("Total C$", 14), ("% de la marca", 10), ("Facturas", 9), ("Unidades", 10), ("Última compra", 12)])
     ft = 4
@@ -403,7 +405,7 @@ def descargar_excel():
     n_meses = len(d["meses"])
     col_total = 6 + n_meses
     for n, c in enumerate(d["clientes"], start=ft + 1):
-        valores = ([c["posicion"], c["codigo"], c["cliente"], c["vendedor"], ", ".join(c["otros_vendedores"]) or None]
+        valores = ([c["posicion"], c["codigo"], c["cliente"], c["vendedor_excel"], ", ".join(c["otros_excel"]) or None]
                    + [round(c["meses"].get(m, 0), 2) or None for m, _ in d["meses"]]
                    + [round(c["total"], 2), c["pct"] / 100, c["facturas"], c["unidades"],
                       datetime.strptime(c["ultima"], "%Y-%m-%d").date() if c["ultima"] else None])
