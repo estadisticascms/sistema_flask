@@ -74,26 +74,34 @@ def calcular(f):
         cursor.close()
         conn.close()
 
+    def montos_vacios():
+        return {"meses": {}, "total": 0.0, "unidades": 0.0, "facturas": 0, "ultima": None,
+                "contado_mes": {}, "credito_mes": {}, "contado": 0.0, "credito": 0.0}
+
+    def sumar(x, mes, monto, unidades, facturas, ultima, lado):
+        x["meses"][mes] = x["meses"].get(mes, 0.0) + monto
+        x["total"] += monto
+        x[lado + "_mes"][mes] = x[lado + "_mes"].get(mes, 0.0) + monto
+        x[lado] += monto
+        x["unidades"] += float(unidades or 0)
+        x["facturas"] += int(facturas or 0)
+        if ultima and (x["ultima"] is None or str(ultima) > str(x["ultima"])):
+            x["ultima"] = str(ultima)[:10]
+
     clientes = {}
     for cod, nombre, vendedor, mes, monto, unidades, facturas, ultima, tipo in filas:
         clave = cod if cod not in (None, "", 0) else nombre
-        c = clientes.setdefault(clave, {"codigo": cod, "cliente": nombre, "meses": {}, "total": 0.0, "unidades": 0.0,
-                                        "facturas": 0, "vendedores": {}, "ultima": None, "nombres": set(),
-                                        "contado_mes": {}, "credito_mes": {}, "contado": 0.0, "credito": 0.0})
+        c = clientes.setdefault(clave, {"codigo": cod, "cliente": nombre, "vendedores": {}, "nombres": set(), "por_vendedor": {},
+                                        **montos_vacios()})
         monto = float(monto or 0)
-        c["meses"][mes] = c["meses"].get(mes, 0.0) + monto
-        c["total"] += monto
+        lado = "credito" if es_credito(tipo) else "contado"
+        sumar(c, mes, monto, unidades, facturas, ultima, lado)
         if nombre:
             c["nombres"].add(nombre)
-        lado = "credito" if es_credito(tipo) else "contado"
-        c[lado + "_mes"][mes] = c[lado + "_mes"].get(mes, 0.0) + monto
-        c[lado] += monto
-        c["unidades"] += float(unidades or 0)
-        c["facturas"] += int(facturas or 0)
         if vendedor:
             c["vendedores"][vendedor] = c["vendedores"].get(vendedor, 0.0) + monto
-        if ultima and (c["ultima"] is None or str(ultima) > str(c["ultima"])):
-            c["ultima"] = str(ultima)[:10]
+            # lo que le facturó cada vendedor (para los clientes ocasionales al filtrar por vendedor)
+            sumar(c["por_vendedor"].setdefault(vendedor, montos_vacios()), mes, monto, unidades, facturas, ultima, lado)
 
     fichas = fichas_clientes()
     lista = []
@@ -109,11 +117,22 @@ def calcular(f):
         c["otros_excel"] = [v for v, _ in vend if v != c["vendedor_excel"]]
         lista.append(c)
     total_marca = sum(c["total"] for c in lista)
-    vendedores = sorted({c["vendedor_asignado"] for c in lista if c["vendedor_asignado"]})
+    # vendedores del filtro: los que tienen clientes asignados y los que le facturaron a clientes ocasionales
+    vendedores = sorted({c["vendedor_asignado"] for c in lista if c["vendedor_asignado"]}
+                        | {v for c in lista if not c["ficha"] for v in c["vendedores"]})
 
     # Filtros que no cambian el total de la marca (para que el % siga siendo sobre toda la marca)
-    if f["vendedor"]:   # solo los clientes que ese vendedor tiene asignados hoy en la tabla clientes
-        lista = [c for c in lista if c["vendedor_asignado"] == f["vendedor"]]
+    if f["vendedor"]:
+        # los clientes que ese vendedor tiene asignados hoy en la tabla clientes (con todas sus compras) y los ocasionales
+        # (no están en la tabla) a los que él les facturó, solo con sus facturas
+        filtrada = []
+        for c in lista:
+            if c["vendedor_asignado"] == f["vendedor"]:
+                filtrada.append(c)
+            elif not c["ficha"] and f["vendedor"] in c["por_vendedor"]:
+                filtrada.append({**c, **c["por_vendedor"][f["vendedor"]], "vendedor": f["vendedor"], "vendedor_excel": f["vendedor"],
+                                 "otros_excel": [v for v in c["otros_excel"] + [c["vendedor_excel"]] if v and v != f["vendedor"]]})
+        lista = filtrada
     for palabra in f["q"].upper().split():
         lista = [c for c in lista if palabra in (c["cliente"] or "").upper()]
     lista.sort(key=lambda c: -c["total"])
