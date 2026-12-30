@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from flask import Blueprint, render_template, request, send_file
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from utils.db import get_connection
@@ -171,10 +171,9 @@ def tipo_en_tabla(ficha):
     return (tipo if ficha.get("activo") else f"{tipo} (inactivo)"), relleno, letra
 
 
-def hoja_contado_credito(wb, f, d, marcas):
+def hoja_contado_credito(wb, f, d, marcas, fichas):
     """Hoja con la venta de cada cliente separada en contado y crédito por mes, con departamento y dirección de su ficha."""
     ws = wb.create_sheet("Contado y crédito por mes")
-    fichas = fichas_clientes()
     ws["A1"] = f"Top de clientes · {marcas} · contado y crédito por mes"
     ws["A1"].font = Font(bold=True, size=14, color=VERDE)
     ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA, sin facturas anuladas · "
@@ -253,6 +252,73 @@ def hoja_contado_credito(wb, f, d, marcas):
     ws.auto_filter.ref = f"A{f2}:{get_column_letter(ultima_col)}{f2 + max(len(d['clientes']), 1)}"
 
 
+def hoja_resumen_mensual(wb, f, d, marcas, fichas):
+    """Venta total por mes de cada cliente con total contado, total crédito y total del período, más los datos de su ficha
+    en la tabla clientes: término de pago, tipo de cliente, si está inactivo y su vendedor asignado. Los que no están en
+    la tabla son clientes ocasionales (su vendedor es el de las ventas)."""
+    ws = wb.create_sheet("Resumen mensual")
+    ws["A1"] = f"Top de clientes · {marcas} · venta mensual por cliente"
+    ws["A1"].font = Font(bold=True, size=14, color=VERDE)
+    ws["A2"] = (f"Del {f['desde']:%d/%m/%Y} al {f['hasta']:%d/%m/%Y} · Venta neta sin IVA, sin facturas anuladas · Término de pago, "
+                "tipo de cliente, estado y vendedor de la ficha en la tabla clientes (unida por nombre); cliente ocasional = no "
+                "está en la tabla clientes, con el vendedor de sus ventas")
+    ws["A2"].font = Font(size=9, color="52514E")
+    un_anio = f["desde"] == date(f["desde"].year, 1, 1) and f["hasta"].year == f["desde"].year
+    columnas = ([("#", 5), ("Cliente", 42), ("Término de pago", 12), ("Tipo de cliente", 16), ("Estado", 10), ("Vendedor", 26)]
+                + [(etiqueta, 10) for _, etiqueta in d["meses"]]
+                + [("Total Contado", 12), ("Total Crédito", 12), ("TOTAL AÑO" if un_anio else "TOTAL", 12), ("Última compra", 12)])
+    ft = 4
+    negro, blanco = PatternFill("solid", fgColor="000000"), Font(bold=True, color="FFFFFF")
+    centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for i, (nombre, ancho) in enumerate(columnas, start=1):
+        c = ws.cell(row=ft, column=i, value=nombre)
+        c.font, c.fill, c.alignment = blanco, negro, centro
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+    ws.row_dimensions[ft].height = 30
+    primera_mes = 7
+    col_contado = primera_mes + len(d["meses"])
+    numero = '#,##0;-#,##0;"-"'
+    separador = Border(left=Side(style="medium", color="000000"))
+    rojo, gris = Font(bold=True, color="B42318"), Font(italic=True, color="52514E")
+    for n, c in enumerate(d["clientes"], start=ft + 1):
+        ficha = ficha_de(fichas, [c["cliente"]] + sorted(c["nombres"] - {c["cliente"]}))
+        if ficha:
+            terminos = (ficha.get("terminos") or "").strip() or None
+            tipo = ficha.get("tipo_cliente") or "Sin tipo"
+            estado = "Activo" if ficha.get("activo") else "Inactivo"
+            vendedor = ficha.get("vendedor") or "Sin asignar"
+        else:
+            terminos, tipo, estado, vendedor = None, "Cliente ocasional", None, c["vendedor"] or None
+        valores = ([c["posicion"], c["cliente"], terminos, tipo, estado, vendedor]
+                   + [round(c["meses"].get(m, 0), 2) for m, _ in d["meses"]]
+                   + [round(c["contado"], 2), round(c["credito"], 2), round(c["total"], 2),
+                      datetime.strptime(c["ultima"], "%Y-%m-%d").date() if c["ultima"] else None])
+        for i, v in enumerate(valores, start=1):
+            celda = ws.cell(row=n, column=i, value=v)
+            if primera_mes <= i < col_contado + 3:
+                celda.number_format = numero
+        ws.cell(row=n, column=3).alignment = Alignment(horizontal="center")
+        if not ficha or tipo == "Sin tipo":
+            ws.cell(row=n, column=4).font = gris
+        elif estado == "Inactivo":
+            ws.cell(row=n, column=5).font = rojo
+        ws.cell(row=n, column=col_contado).border = separador
+        ws.cell(row=n, column=col_contado + 2).font = Font(bold=True)
+        ws.cell(row=n, column=col_contado + 3).number_format = "dd/mm/yyyy"
+    if d["clientes"]:
+        tot = ft + len(d["clientes"]) + 1
+        ws.cell(row=tot, column=2, value=f"TOTAL ({len(d['clientes'])} clientes)").font = Font(bold=True)
+        for i in range(primera_mes, col_contado + 3):
+            l = get_column_letter(i)
+            c = ws.cell(row=tot, column=i, value=f"=SUM({l}{ft + 1}:{l}{tot - 1})")
+            c.font, c.number_format = Font(bold=True), numero
+        ws.cell(row=tot, column=col_contado).border = separador
+    for fila in range(ft, ft + 1):
+        ws.cell(row=fila, column=col_contado).border = separador
+    ws.freeze_panes = ws.cell(row=ft + 1, column=3)
+    ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(d['clientes']), 1)}"
+
+
 @top_clientes_marca_bp.route("/top_clientes_marca/excel")
 @requiere_acceso("top_clientes_marca")
 def descargar_excel():
@@ -303,7 +369,9 @@ def descargar_excel():
         ws.cell(row=tot + 1, column=col_total, value=round(d["total_marca"], 2)).number_format = "#,##0.00"
     ws.freeze_panes = ws.cell(row=ft + 1, column=4)
     ws.auto_filter.ref = f"A{ft}:{get_column_letter(len(columnas))}{ft + max(len(d['clientes']), 1)}"
-    hoja_contado_credito(wb, f, d, marcas)
+    fichas = fichas_clientes()
+    hoja_contado_credito(wb, f, d, marcas, fichas)
+    hoja_resumen_mensual(wb, f, d, marcas, fichas)
     salida = io.BytesIO()
     wb.save(salida)
     salida.seek(0)
