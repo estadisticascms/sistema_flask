@@ -23,6 +23,20 @@ EJERCITO = "EJERCITO DE NICARAGUA"
 VERDE, NARANJA = "027266", "FE6412"
 
 
+# Un solo tipo por vendedor: el de su registro más reciente en cat_vendedor. Un vendedor con dos tipos (por ejemplo Rafael
+# Herrera: Mostrador Iván y Mostrador Central) duplicaba sus ventas al unir con la tabla.
+TIPO_VENDEDOR_SQL = ("(SELECT nombre, SUBSTRING_INDEX(GROUP_CONCAT(tipo ORDER BY fecha_meta DESC, id DESC SEPARATOR '|'), '|', 1) "
+                     "AS tipo FROM cat_vendedor GROUP BY nombre)")
+
+
+def vendedor_sql(t):
+    """Vendedor de la factura o devolución (alias t). Las facturas viejas (2023–2025) a veces no traen vendedor (vacío o
+    solo puntos, «. . . .»): para esas se usa el facturador, en lugar de agruparlas como «Sin dato». No cambia la base."""
+    return (f"CASE WHEN {t}.cliente = '{EJERCITO}' THEN '{EJERCITO}' "
+            f"WHEN {t}.Vendedor IS NULL OR TRIM(REPLACE({t}.Vendedor, '.', '')) = '' THEN {t}.facturador "
+            f"ELSE {t}.Vendedor END")
+
+
 def sumar_meses(anio, mes, n):
     total = anio * 12 + (mes - 1) + n
     return total // 12, total % 12 + 1
@@ -87,7 +101,7 @@ def ventas_vendedores(p):
         SELECT d.Mes, d.Vendedor, MAX(e.tipo), SUM(d.contado), SUM(d.credito), SUM(d.dev_contado), SUM(d.dev_credito)
         FROM (
             SELECT DATE_FORMAT(v.fecha, '%Y-%m') AS Mes,
-                   CASE WHEN v.cliente = '{EJERCITO}' THEN '{EJERCITO}' ELSE v.Vendedor END AS Vendedor,
+                   {vendedor_sql('v')} AS Vendedor,
                    SUM(CASE WHEN v.tipo_venta = 'Contado' THEN v.neto ELSE 0 END) AS contado,
                    SUM(CASE WHEN v.tipo_venta = 'Credito' THEN v.neto ELSE 0 END) AS credito,
                    0 AS dev_contado, 0 AS dev_credito
@@ -96,7 +110,7 @@ def ventas_vendedores(p):
             GROUP BY 1, 2
             UNION ALL
             SELECT DATE_FORMAT(r.fechadv, '%Y-%m'),
-                   CASE WHEN r.cliente = '{EJERCITO}' THEN '{EJERCITO}' ELSE r.Vendedor END,
+                   {vendedor_sql('r')},
                    0, 0,
                    SUM(CASE WHEN r.tipofact = 'Contado' THEN r.totaldv ELSE 0 END) / 1.15,
                    SUM(CASE WHEN r.tipofact = 'Credito' THEN r.totaldv ELSE 0 END) / 1.15
@@ -104,7 +118,7 @@ def ventas_vendedores(p):
             WHERE r.fechadv BETWEEN %s AND %s AND r.estado = 'Cerrado'
             GROUP BY 1, 2
         ) d
-        LEFT JOIN (SELECT tipo, nombre FROM cat_vendedor GROUP BY tipo, nombre) e ON e.nombre = d.Vendedor
+        LEFT JOIN {TIPO_VENDEDOR_SQL} e ON e.nombre = d.Vendedor
         GROUP BY d.Mes, d.Vendedor
     """, (p["inicio"], p["fin"], p["inicio"], p["fin"]))
     registros = cursor.fetchall()
@@ -140,7 +154,7 @@ def ventas_vendedores_bodega(p):
         SELECT d.Mes, d.Vendedor, d.Bodega, MAX(e.tipo), SUM(d.contado), SUM(d.credito), SUM(d.devoluciones)
         FROM (
             SELECT DATE_FORMAT(v.fecha, '%Y-%m') AS Mes,
-                   CASE WHEN v.cliente = '{EJERCITO}' THEN '{EJERCITO}' ELSE v.Vendedor END AS Vendedor,
+                   {vendedor_sql('v')} AS Vendedor,
                    TRIM(v.Bodega) AS Bodega,
                    SUM(CASE WHEN v.tipo_venta = 'Contado' THEN v.neto ELSE 0 END) AS contado,
                    SUM(CASE WHEN v.tipo_venta = 'Credito' THEN v.neto ELSE 0 END) AS credito,
@@ -150,7 +164,7 @@ def ventas_vendedores_bodega(p):
             GROUP BY 1, 2, 3
             UNION ALL
             SELECT DATE_FORMAT(r.fechadv, '%Y-%m'),
-                   CASE WHEN r.cliente = '{EJERCITO}' THEN '{EJERCITO}' ELSE r.Vendedor END,
+                   {vendedor_sql('r')},
                    TRIM(COALESCE(b1.bodega, b2.bodega)),
                    0, 0, SUM(r.totaldv) / 1.15
             FROM devoluciones r
@@ -163,7 +177,7 @@ def ventas_vendedores_bodega(p):
             WHERE r.fechadv BETWEEN %s AND %s AND r.estado = 'Cerrado'
             GROUP BY 1, 2, 3
         ) d
-        LEFT JOIN (SELECT tipo, nombre FROM cat_vendedor GROUP BY tipo, nombre) e ON e.nombre = d.Vendedor
+        LEFT JOIN {TIPO_VENDEDOR_SQL} e ON e.nombre = d.Vendedor
         GROUP BY d.Mes, d.Vendedor, d.Bodega
     """, (p["inicio"], p["fin"]) * 4)
     registros = cursor.fetchall()

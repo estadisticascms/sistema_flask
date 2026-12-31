@@ -2,6 +2,7 @@ from flask import Blueprint, request, render_template
 from utils.db import get_connection
 from decimal import Decimal
 from router.accesos import requiere_acceso
+from router.reporte_ventas_mes import TIPO_VENDEDOR_SQL
 
 reporte_facturas_bp = Blueprint("reporte_facturas", __name__)
 
@@ -22,10 +23,7 @@ def reporte_facturas():
             SUM(v.neto) AS Venta_Neta,
             0 AS DevTotal
         FROM ventas_historicas v
-        LEFT JOIN (
-            SELECT DISTINCT tipo, nombre 
-            FROM cat_vendedor
-        ) e ON v.vendedor = e.nombre
+        LEFT JOIN """ + TIPO_VENDEDOR_SQL + """ e ON v.vendedor = e.nombre
         WHERE v.fecha BETWEEN %s AND %s
         GROUP BY e.tipo, v.vendedor, v.tipo_venta, v.`tipo factura`
 
@@ -38,10 +36,7 @@ def reporte_facturas():
             0 AS Venta_Neta,
             SUM(r.totaldv)/1.15 AS DevTotal
         FROM devoluciones r
-        LEFT JOIN (
-            SELECT DISTINCT tipo, nombre 
-            FROM cat_vendedor
-        ) e ON r.vendedor = e.nombre
+        LEFT JOIN """ + TIPO_VENDEDOR_SQL + """ e ON r.vendedor = e.nombre
         WHERE r.fechadv BETWEEN %s AND %s
         AND r.estado='Cerrado'
         GROUP BY e.tipo, r.vendedor, r.tipofact;

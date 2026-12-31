@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from utils.db import get_connection
 from router.accesos import requiere_acceso
 from router.dashboard import con_cache, millones, venta_neta_por_mes
+from router.reporte_ventas_mes import TIPO_VENDEDOR_SQL
 
 resumen_bp = Blueprint("resumen", __name__)
 
@@ -101,7 +102,7 @@ def ventas_por_tipo(desde, hasta):
                         ELSE COALESCE(e.tipo, 'SIN TIPO') END AS grupo,
                    SUM(v.neto) AS venta
             FROM ventas_historicas v
-            LEFT JOIN (SELECT tipo, nombre FROM cat_vendedor GROUP BY tipo, nombre) e ON e.nombre = v.Vendedor
+            LEFT JOIN """ + TIPO_VENDEDOR_SQL + """ e ON e.nombre = v.Vendedor
             WHERE v.fecha BETWEEN %s AND %s AND v.estado_factura <> 'Anulado'
             GROUP BY grupo
             UNION ALL
@@ -109,7 +110,7 @@ def ventas_por_tipo(desde, hasta):
                         ELSE COALESCE(e.tipo, 'SIN TIPO') END AS grupo,
                    -SUM(r.totaldv) / 1.15 AS venta
             FROM devoluciones r
-            LEFT JOIN (SELECT tipo, nombre FROM cat_vendedor GROUP BY tipo, nombre) e ON e.nombre = r.Vendedor
+            LEFT JOIN """ + TIPO_VENDEDOR_SQL + """ e ON e.nombre = r.Vendedor
             WHERE r.fechadv BETWEEN %s AND %s AND r.estado = 'Cerrado'
             GROUP BY grupo
         ) datos
